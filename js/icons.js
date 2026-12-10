@@ -25,7 +25,9 @@ const SIZE = 256;
 const hasChrome = typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL;
 
 // Bump when the lookup order changes so older cached icons get re-checked.
-export const ICON_PIPELINE = 5;
+export const ICON_PIPELINE = 6;
+// Sources worth looking at again when the pipeline changes (the ones v6 improved).
+export const RECHECK_SOURCES = ['favicon', 'faviconhd', 'letter', 'site', 'pagelogo', 'brand'];
 
 export const SOURCE_LABEL = {
   brandfetch: 'Brandfetch',
@@ -35,6 +37,8 @@ export const SOURCE_LABEL = {
   site: 'Site logo',
   favicon: 'Favicon',
   faviconhd: 'Favicon (HD)',
+  pagelogo: 'Site logo',
+  brand: 'Name tile in the site’s colour',
   custom: 'Custom',
   letter: 'Letter tile',
 };
@@ -188,6 +192,20 @@ export async function scanPage(pageUrl) {
     } catch { /* ignore broken manifests */ }
   }
 
+  // The logo on the page itself (<img> named like a logo) and Windows' tile image: a sharper
+  // stand-in for sites whose favicon is tiny (e.g. a university portal).
+  const tile = meta('meta[name="msapplication-TileImage"]');
+  if (tile && abs(tile)) result.candidates.push({ url: abs(tile), size: 144, kind: 'pagelogo' });
+  let logos = 0;
+  for (const im of doc.querySelectorAll('img[src]')) {
+    const hint = `${im.getAttribute('src')} ${im.getAttribute('alt') || ''} ${im.className || ''} ${im.id || ''}`.toLowerCase();
+    if (!/logo|emblem|brand/.test(hint) || /footer|partner|sponsor|payment|badge|banner/.test(hint)) continue;
+    const href = abs(im.getAttribute('src'));
+    if (!href || href.startsWith('data:')) continue;
+    result.candidates.push({ url: href, size: 0, kind: 'pagelogo' });
+    if (++logos >= 4) break;
+  }
+
   if (result.name.length > 28) result.name = '';
   return result;
 }
@@ -243,11 +261,11 @@ export async function appStoreIconUrl(pageUrl, name) {
 }
 
 function rankCandidates(cands) {
-  const order = { maskable: 0, touch: 1, site: 2, linkicon: 3 };
+  const order = { maskable: 0, touch: 1, site: 2, pagelogo: 3, linkicon: 4 };
   const seen = new Set();
   return cands
     .filter((c) => c.url && !seen.has(c.url) && seen.add(c.url))
-    .sort((a, b) => (order[a.kind] - order[b.kind]) || (b.size - a.size));
+    .sort((a, b) => (order[a.kind] - order[b.kind]) || (b.size - a.size)); // (stable: page logos keep page order)
 }
 
 /* ---------- rendering ---------- */
@@ -300,6 +318,15 @@ export function renderTile(img, kind = 'site', { keep = false } = {}) {
   const size = imgSize(img);
   const opaque = info.transparentRatio < 0.02 && info.cornersClear === 0;
 
+  // Small favicons (under 64px) are enlarged in smooth 2× steps first (see upscale).
+  const small = size < 64 && img.naturalWidth && img.naturalHeight;
+  const src = small ? upscale(img) : img;
+  if (small && opaque) {
+    // A small but full-bleed icon (a coloured square with a mark): it fills the tile like an app icon.
+    g.drawImage(src, 0, 0, SIZE, SIZE);
+    if (!keep && img._objectUrl) URL.revokeObjectURL(img._objectUrl);
+    return c.toDataURL('image/png');
+  }
   if (opaque && size >= 96 && kind !== 'favicon') {
     // Already a proper app icon: fill the square (cover-crop if not square).
     const w = img.naturalWidth || SIZE, h = img.naturalHeight || SIZE;
@@ -324,15 +351,99 @@ export function renderTile(img, kind = 'site', { keep = false } = {}) {
     g.fillStyle = grad;
     g.fillRect(0, 0, SIZE, SIZE);
 
-    const share = kind === 'favicon' || size < 64 ? 0.5 : 0.62;
-    const w = img.naturalWidth || SIZE, h = img.naturalHeight || SIZE;
-    const s = Math.min((SIZE * share) / w, (SIZE * share) / h);
-    // Tiny favicons: scale by whole numbers where possible so they stay crisp.
-    const scale = size <= 32 ? Math.max(1, Math.floor(s)) : s;
-    if (size <= 32) g.imageSmoothingEnabled = scale !== Math.floor(scale);
-    g.drawImage(img, (SIZE - w * scale) / 2, (SIZE - h * scale) / 2, w * scale, h * scale);
+    const share = kind === 'favicon' || small ? 0.56 : 0.62;
+    const w = src.naturalWidth || src.width || SIZE, h = src.naturalHeight || src.height || SIZE;
+    const scale = Math.min((SIZE * share) / w, (SIZE * share) / h);
+    g.drawImage(src, (SIZE - w * scale) / 2, (SIZE - h * scale) / 2, w * scale, h * scale);
   }
   if (!keep && img._objectUrl) URL.revokeObjectURL(img._objectUrl);
+  return c.toDataURL('image/png');
+}
+
+/**
+ * Enlarge a small image in 2× steps with high-quality smoothing until it's at least 128px.
+ * Doubling one step at a time keeps edges far cleaner than one big jump (which either blurs to
+ * mush or, with whole-number nearest-neighbour scaling, turns into blocks). Returns a canvas.
+ */
+function upscale(img) {
+  let w = img.naturalWidth, h = img.naturalHeight;
+  let c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  c.getContext('2d').drawImage(img, 0, 0);
+  while (Math.max(w, h) < 128) {
+    const n = document.createElement('canvas');
+    n.width = w * 2; n.height = h * 2;
+    const g = n.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(c, 0, 0, n.width, n.height);
+    c = n; w = n.width; h = n.height;
+  }
+  return c;
+}
+
+/** The colour a small logo is mostly made of: its most common vivid colour, else its average. */
+function brandColor(img) {
+  const n = 32;
+  const c = document.createElement('canvas');
+  c.width = c.height = n;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(img, 0, 0, n, n);
+  const d = g.getImageData(0, 0, n, n).data;
+  const bins = new Map();
+  let r = 0, gg = 0, b = 0, k = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 160) continue;
+    r += d[i]; gg += d[i + 1]; b += d[i + 2]; k++;
+    const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+    if (mx - mn < 40 || mx < 40) continue; // greys, white and near-black aren't the brand colour
+    const key = (d[i] >> 5) << 6 | (d[i + 1] >> 5) << 3 | (d[i + 2] >> 5);
+    const e = bins.get(key) || { n: 0, r: 0, g: 0, b: 0 };
+    e.n++; e.r += d[i]; e.g += d[i + 1]; e.b += d[i + 2];
+    bins.set(key, e);
+  }
+  let best = null;
+  for (const e of bins.values()) if (!best || e.n > best.n) best = e;
+  if (best && best.n >= 6) return [best.r / best.n, best.g / best.n, best.b / best.n];
+  if (!k) return null;
+  const avg = [r / k, gg / k, b / k];
+  const lum = (0.2126 * avg[0] + 0.7152 * avg[1] + 0.0722 * avg[2]) / 255;
+  return lum > 0.8 || lum < 0.12 ? null : avg; // white or black logos get the neutral slate tile
+}
+
+/**
+ * For a site whose only icon is a tiny favicon: a crisp tile in the logo's own colour with the
+ * app's name on it (short names like "VTOP" in full, otherwise its initials). Clearer than any
+ * enlargement of 16 pixels.
+ */
+export function brandTile(img, name) {
+  const c = document.createElement('canvas');
+  c.width = c.height = SIZE;
+  const g = c.getContext('2d');
+  const col = brandColor(img);
+  const shade = (v, k) => Math.round(Math.max(0, Math.min(255, v * k)));
+  const [r, gg, b] = col || [52, 60, 72];
+  // Light brand colours are darkened until white letters read clearly on them.
+  const lum = (0.2126 * r + 0.7152 * gg + 0.0722 * b) / 255;
+  const k = lum > 0.55 ? 0.55 / lum : 1;
+  const grad = g.createLinearGradient(0, 0, SIZE * 0.4, SIZE);
+  grad.addColorStop(0, `rgb(${shade(r, k * 1.12)},${shade(gg, k * 1.12)},${shade(b, k * 1.12)})`);
+  grad.addColorStop(1, `rgb(${shade(r, k * 0.78)},${shade(gg, k * 0.78)},${shade(b, k * 0.78)})`);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, SIZE, SIZE);
+  const clean = String(name || '?').trim();
+  const words = clean.split(/[\s._-]+/).filter(Boolean);
+  const label = clean.length <= 4 && !/\s/.test(clean) ? clean.toUpperCase()
+    : words.length > 1 ? (words[0][0] + words[1][0]).toUpperCase() : clean.charAt(0).toUpperCase();
+  const px = { 1: 128, 2: 104, 3: 86, 4: 70 }[label.length] || 64;
+  g.fillStyle = '#fff';
+  g.font = `700 ${px}px Inter, system-ui, sans-serif`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  if ('letterSpacing' in g) g.letterSpacing = label.length > 2 ? '-2px' : '0px';
+  g.shadowColor = 'rgba(0,0,0,.18)';
+  g.shadowBlur = 8;
+  g.shadowOffsetY = 2;
+  g.fillText(label, SIZE / 2, SIZE / 2 + px * 0.05);
   return c.toDataURL('image/png');
 }
 
@@ -442,6 +553,13 @@ export async function resolveLocalIcon(pageUrl, { page = null, name = '', afterO
       return { kind: 'data', dataUrl, source: kind, bare };
     } catch { return null; }
   };
+  const drop = (img) => { if (img?._objectUrl) URL.revokeObjectURL(img._objectUrl); };
+  const render = (img, kind) => {
+    const dataUrl = renderTile(img, kind, { keep: true });
+    const bare = withBare ? renderBare(img) : undefined;
+    drop(img);
+    return { kind: 'data', dataUrl, source: kind, bare };
+  };
 
   // 1. The site's own app icon (maskable PWA icon / apple-touch-icon).
   const appIcons = ranked.filter((c) => c.kind === 'maskable' || c.kind === 'touch');
@@ -478,19 +596,39 @@ export async function resolveLocalIcon(pageUrl, { page = null, name = '', afterO
   //    nothing, except Google's small one, which is why that one is last.
   const origin = new URL(pageUrl).origin;
   const favicons = [
-    [`https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&url=${encodeURIComponent(origin)}&size=256`, 48, 'faviconhd'],
+    [`https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&url=${encodeURIComponent(origin)}&size=256`, 16, 'faviconhd'],
+    ...ranked.filter((x) => x.kind === 'pagelogo').map((c) => [c.url, 96, 'pagelogo']),
     [`https://icons.duckduckgo.com/ip3/${encodeURIComponent(domain)}.ico`, 32],
     ...ranked.filter((x) => x.kind === 'linkicon').map((c) => [c.url, 16]),
     [origin + '/favicon.ico', 16],
   ];
   if (hasChrome) favicons.push([chromeFavicon(pageUrl), 1, 'favicon', true]);
-  favicons.push([`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`, 16]);
+  // (asked for at its real size: Google's bigger sizes are the same 16px icon blown up and blurred)
+  favicons.push([`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=32`, 16]);
+  // The first sharp one (64px+) wins. Small ones are only kept as a fallback, and the largest of
+  // them is used, so a 32px icon beats a 16px one found earlier.
+  let best = null;
   for (const [url, min, kind = 'favicon', notGlobe = false] of favicons) {
     // Chrome answers with its grey globe for a site it hasn't seen: that's no icon at all.
     if (notGlobe && await isDefaultFavicon(url)) continue;
-    const res = await tryLoad(url, kind, min);
-    if (res) return res;
+    let img;
+    try { img = await loadImage(url); } catch { continue; }
+    const size = imgSize(img);
+    const w = img.naturalWidth || 1, h = img.naturalHeight || 1;
+    // A page logo must be roughly square, or it's a wordmark/banner that would be tiny on a tile.
+    const shapeOk = kind !== 'pagelogo' || (w / h > 0.6 && w / h < 1.7);
+    if (size < min || !shapeOk) { drop(img); continue; }
+    if (size >= 64) { drop(best?.img); return render(img, kind); }
+    if (!best || size > best.size) { drop(best?.img); best = { img, size, kind }; } else drop(img);
   }
+  if (best && best.size <= 24) {
+    // Only a tiny icon: a crisp tile in its colour reads better than 16 blown-up pixels.
+    const dataUrl = brandTile(best.img, name || page.name || prettyName(pageUrl));
+    const bare = withBare ? renderBare(best.img) : undefined;
+    drop(best.img);
+    return { kind: 'data', dataUrl, source: 'brand', bare };
+  }
+  if (best) return render(best.img, best.kind);
   return { kind: 'data', dataUrl: letterTile(name || prettyName(pageUrl)), source: 'letter' };
 }
 

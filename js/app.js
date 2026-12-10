@@ -2,7 +2,7 @@ import { note } from './quiet-errors.js'; // first: keeps handled failures off c
 import * as store from './store.js';
 import {
   normalizeUrl, prettyName, scanPage, resolveIcon, resolveLocalIcon,
-  iconFromImageUrl, iconFromFile, letterTile, SOURCE_LABEL, ICON_PIPELINE,
+  iconFromImageUrl, iconFromFile, letterTile, SOURCE_LABEL, ICON_PIPELINE, RECHECK_SOURCES,
 } from './icons.js';
 import { fetchCurrent, searchCities, currentPosition, iconSvg, describe } from './weather.js';
 import { buildSettings } from './settings-ui.js';
@@ -649,7 +649,10 @@ function needsIcon(app) {
   const src = app.icon.source;
   if (src === 'custom') return false;
   const stale = app.icon.kind === 'data' && Date.now() - (app.icon.at || 0) > ICON_TTL;
-  const oldPipeline = (app.icon.pv || 1) < ICON_PIPELINE;
+  // Icons from before 1.1 are all looked at again; after that, only the kinds the newer
+  // pipeline finds better versions of (small favicons, letter tiles, logos).
+  const pv = app.icon.pv || 1;
+  const oldPipeline = pv < 5 || (pv < ICON_PIPELINE && RECHECK_SOURCES.includes(src));
   // Try Brandfetch once for icons found before a client ID was set.
   // (App Store and site app icons still win, so those don't need it).
   const upgrade = state.settings.brandfetchId && !['brandfetch', 'appstore', 'touch', 'maskable'].includes(src) && !app.bfTriedAt;
