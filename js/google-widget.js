@@ -90,7 +90,7 @@ export const googleWidgets = {
     theme: {}, // its own look ("Default"): white, like Gmail
     hideName: true, // it has its own heading with the Gmail logo
     size: '2x2',
-    sizes: ['2x2', '2x4', '4x2', '4x4'],
+    sizes: ['2x2', '2x4', '3x4', '4x2', '4x4'],
     create: () => ({ open: 'gmail', hidden: [], showDomain: true }),
     mount(body, w, api) {
       const d = w.data;

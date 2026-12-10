@@ -75,6 +75,12 @@ A few ideas guide every decision:
 
 **Widgets**
 - To-do, Notes, Sticky note, Pomodoro, World clock, Weather, Calendar, Events, App folder
+- Countdown: days left until exams, trips and birthdays, the closest one big
+- Time left: how much of today, the week, the month and the year is gone, plus your own ranges (a semester)
+- Habits: tick daily habits, see the week at a glance and keep streaks going
+- Calculator: answers as you type, history, and unit conversions (`5 km to mi`, `98.6 f to c`, `180 lb in kg`)
+- Timetable: what class or meeting is on now, what's next and when; paste a whole week as `Mon 09:00-09:50 Maths @ A-101`
+- Sizes: 2×2, 2×4, 3×4, 4×2 and 4×4 (most widgets offer the new 3×4)
 - Gmail accounts: every Gmail account signed in on your browser, one click to each inbox, with unread counts. It rests as a small Gmail icon and opens on hover (or stays open, or opens on click), in every mode, Work included
 - Todoist: today's tasks, the next 7 days, your Inbox, all tasks or any filter (switch from the widget's title), tick to complete with undo, and quick add with Todoist's shorthand (`Call mum tomorrow 6pm p1 #Home`)
 - App folders that grow with your apps, or stay a compact square with the rest one click away

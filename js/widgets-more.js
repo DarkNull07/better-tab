@@ -167,7 +167,7 @@ export const extraWidgets = {
     hideName: true, // the timer says what it is
     theme: {}, // its own look ("Default"): solid dark with a blue progress edge
     size: '2x2',
-    sizes: ['2x2', '2x4', '4x2', '4x4'],
+    sizes: ['2x2', '2x4', '3x4', '4x2', '4x4'],
     create: () => ({ focus: 25, short: 5, long: 15, every: 4, chime: true, goal: 8 }),
     mount(body, w, api) {
       const d = w.data;
@@ -200,9 +200,10 @@ export const extraWidgets = {
       ring.innerHTML = '<path class="pm-ring-track" pathLength="100"/><path class="pm-ring-line" pathLength="100"/>';
       if (d.ring !== false) card?.append(ring);
       function shapeRing() {
-        if (!card) return;
+        if (!card?.isConnected) return; // replaced (e.g. resized): the new one draws its own
         const W = card.clientWidth, H = card.clientHeight;
-        const r = Math.max(0, parseFloat(getComputedStyle(card).borderTopLeftRadius) - 3);
+        if (!W || !H) return;
+        const r = Math.max(0, (parseFloat(getComputedStyle(card).borderTopLeftRadius) || 0) - 3);
         const i = 3, x0 = i, y0 = i, x1 = W - i, y1 = H - i, mid = W / 2; // half the line's width, so it hugs the edge
         const dpath = `M${mid},${y0} H${x1 - r} A${r},${r} 0 0 1 ${x1},${y0 + r} V${y1 - r} A${r},${r} 0 0 1 ${x1 - r},${y1} H${x0 + r} A${r},${r} 0 0 1 ${x0},${y1 - r} V${y0 + r} A${r},${r} 0 0 1 ${x0 + r},${y0} Z`;
         ring.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -310,7 +311,7 @@ export const extraWidgets = {
     hideName: true, // it has its own heading with the Notes logo
     theme: {}, // its own look ("Default"): warm paper
     size: '2x2', // new ones start small
-    sizes: ['2x2', '2x4', '4x2', '4x4'],
+    sizes: ['2x2', '2x4', '3x4', '4x2', '4x4'],
     create: () => ({ show: 'all' }),
     mount(body, w, api) {
       const d = w.data;
@@ -387,7 +388,7 @@ export const extraWidgets = {
     icon: I.note,
     hideName: true,
     size: '2x2',
-    sizes: ['2x2', '2x4', '4x2', '4x4'],
+    sizes: ['2x2', '2x4', '3x4', '4x2', '4x4'],
     // Right-click colours (pastels)
     colors: [
       ['#f6d47a', 'Butter'], ['#f7bfa6', 'Peach'], ['#f5bcd3', 'Rose'], ['#d3c3f3', 'Lavender'],
@@ -429,7 +430,7 @@ export const extraWidgets = {
     hideName: true, // the month says what it is
     theme: {}, // its own look ("Default"): frosted grey glass
     size: '2x2', // new ones start small
-    sizes: ['2x2', '4x2', '4x4'],
+    sizes: ['2x2', '3x4', '4x2', '4x4'],
     create: () => ({ marks: {}, view: 'week' }),
     mount(body, w, api) {
       const d = w.data;
@@ -546,7 +547,7 @@ export const extraWidgets = {
     icon: I.agenda,
     theme: {}, // its own look ("Default"): warm paper
     size: '2x2', // new ones start small
-    sizes: ['2x2', '2x4', '4x2', '4x4'],
+    sizes: ['2x2', '2x4', '3x4', '4x2', '4x4'],
     create: () => ({}),
     mount(body, w, api) {
       const d = w.data;

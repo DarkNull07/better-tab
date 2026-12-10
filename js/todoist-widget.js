@@ -120,7 +120,7 @@ export const todoistWidgets = {
     hideName: true,
     theme: {}, // its own look ("Default"): white with Todoist red
     size: '2x4',
-    sizes: ['2x2', '2x4', '4x2', '4x4'],
+    sizes: ['2x2', '2x4', '3x4', '4x2', '4x4'],
     create: () => ({ view: 'today', showProject: true }),
     mount(body, w, api) {
       const d = w.data;

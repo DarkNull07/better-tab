@@ -276,7 +276,7 @@ export const teamWidgets = {
     hideName: true,
     theme: {}, // its own look ("Default"): dark with an orange accent
     size: '4x2',
-    sizes: ['2x4', '4x2', '4x4'],
+    sizes: ['2x4', '3x4', '4x2', '4x4'],
     create: () => ({ view: 'review' }),
     mount(body, w, api) {
       const d = w.data;
@@ -389,7 +389,7 @@ export const teamWidgets = {
     hideName: true,
     theme: {}, // its own look ("Default"): white with Jira blue
     size: '4x2',
-    sizes: ['2x4', '4x2', '4x4'],
+    sizes: ['2x4', '3x4', '4x2', '4x4'],
     create: () => ({ view: 'mine', hideDone: true }),
     mount(body, w, api) {
       const d = w.data;
