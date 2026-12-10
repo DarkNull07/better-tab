@@ -1,11 +1,14 @@
-# Push a tag like v1.2.0 and this publishes the GitHub release that BetterTab's update check
-# (js/updates.js) and "Update now" (js/updater.js) read: a BetterTab.zip with the extension in a
-# BetterTab/ folder. The tag must match "version" in manifest.json.
+# Publishes the GitHub release that BetterTab's update check (js/updates.js) and "Update now"
+# (js/updater.js) read: a BetterTab.zip with the extension in a BetterTab/ folder.
+# Either push a tag like v1.2.0, or create a release with that tag on GitHub (Releases → Draft a
+# new release): both build the zip and attach it. The tag must match "version" in manifest.json.
 name: Release
 
 on:
   push:
     tags: ['v*']
+  release:
+    types: [published]
 
 permissions:
   contents: write
@@ -33,11 +36,15 @@ jobs:
           (cd build && zip -qr ../BetterTab.zip BetterTab)
           unzip -l BetterTab.zip | tail -1
 
-      - name: Publish the release
+      - name: Publish the release (or add the zip to the one made on GitHub)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" BetterTab.zip \
-            --title "BetterTab $VERSION" \
-            --generate-notes \
-            --latest
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" BetterTab.zip --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" BetterTab.zip \
+              --title "BetterTab $VERSION" \
+              --generate-notes \
+              --latest
+          fi

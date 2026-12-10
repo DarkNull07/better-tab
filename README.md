@@ -191,11 +191,13 @@ There's no build step. Edit a file, press **↻ reload** on the extension card, 
 ## Releasing a new version
 
 1. Bump `"version"` in `manifest.json` (for example `1.2.0`) and commit.
-2. Tag it and push the tag:
-   ```bash
-   git tag v1.2.0 && git push origin v1.2.0
-   ```
-3. The **Release** workflow (`.github/workflows/release.yml`) checks the tag matches the manifest, builds `BetterTab.zip` and publishes the GitHub release.
+2. Publish it, either way:
+   - On GitHub: **Releases → Draft a new release**, type the tag `v1.2.0` (create it on publish), then **Publish release**, or
+   - From a terminal:
+     ```bash
+     git tag v1.2.0 && git push origin v1.2.0
+     ```
+3. The **Release** workflow (`.github/workflows/release.yml`) checks the tag matches the manifest, builds `BetterTab.zip` and attaches it to the release.
 
 Within a day every installed copy shows the update notice; **Settings → About → Check now** finds it right away, and **Update now** installs it in place.
 
