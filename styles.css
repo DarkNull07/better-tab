@@ -2966,6 +2966,42 @@ body.clock-dark .greet { color: rgba(20,24,28,.9); text-shadow: none; }
 .td-logo, .td-logo svg { width: 22px; height: 22px; display: block; flex: none; }
 .td-title { font: 700 15px/1.2 Inter, system-ui, sans-serif; letter-spacing: -.015em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .td-title { flex-shrink: 0; max-width: 70%; }
+button.td-title {
+  display: inline-flex; align-items: center; gap: 1px; min-width: 0;
+  margin: -3px -2px -3px -4px; padding: 3px 4px 3px 6px; border: 0; border-radius: 8px;
+  background: none; color: inherit; cursor: pointer;
+  transition: background .15s, transform .12s cubic-bezier(.32,.72,0,1);
+}
+.td-title-t { overflow: hidden; text-overflow: ellipsis; }
+.td-title svg { width: 13px; height: 13px; flex: none; opacity: .5; transition: transform .25s cubic-bezier(.32,.72,0,1), opacity .15s; }
+button.td-title:hover { background: var(--td-soft); }
+button.td-title:hover svg { opacity: .9; }
+button.td-title:active { transform: scale(.96); }
+button.td-title[aria-expanded="true"] { background: var(--td-soft); }
+button.td-title[aria-expanded="true"] svg { transform: rotate(180deg); }
+/* Two columns wide: no room for the count beside the title and buttons. */
+.widget.type-todoist.size-2x2 .td-count, .widget.type-todoist.size-2x4 .td-count { visibility: hidden; }
+.widget.type-todoist.size-2x2 button.td-title, .widget.type-todoist.size-2x4 button.td-title { max-width: none; flex-shrink: 1; }
+button.td-title:focus-visible { outline: 2px solid #e44332; outline-offset: 1px; }
+.td-views {
+  position: absolute; z-index: 5; top: 42px; left: 10px; width: min(210px, calc(100% - 20px)); box-sizing: border-box;
+  padding: 5px; border-radius: 12px; transform-origin: top left;
+  background: rgba(30, 32, 34, .92); color: #fff;
+  backdrop-filter: blur(20px) saturate(150%); -webkit-backdrop-filter: blur(20px) saturate(150%);
+  box-shadow: 0 12px 32px rgba(0,0,0,.35), 0 0 0 1px rgba(255,255,255,.08);
+}
+.td-views button {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%;
+  padding: 7px 10px; border: 0; border-radius: 8px; background: none; color: inherit;
+  font: 500 13px/1.2 Inter, system-ui, sans-serif; text-align: left; cursor: pointer; outline: none;
+}
+.td-views button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.td-views button svg { width: 15px; height: 15px; flex: none; color: #e44332; }
+.td-views button:hover, .td-views button:focus-visible { background: rgba(255,255,255,.1); }
+.td-views .td-views-edit { margin-top: 4px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.1); border-radius: 0 0 8px 8px; opacity: .7; font-weight: 400; }
+.widget.type-todoist.theme-own .td-views { background: rgba(255,255,255,.96); color: #202020; box-shadow: 0 12px 32px rgba(0,0,0,.2), 0 0 0 1px rgba(0,0,0,.07); }
+.widget.type-todoist.theme-own .td-views button:hover, .widget.type-todoist.theme-own .td-views button:focus-visible { background: rgba(0,0,0,.05); }
+.widget.type-todoist.theme-own .td-views .td-views-edit { border-top-color: rgba(0,0,0,.08); }
 .td-count { flex: 1; min-width: 0; overflow: hidden; font-size: 12px; color: var(--td-muted); font-variant-numeric: tabular-nums; }
 .td-btn { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border: 0; padding: 0; border-radius: 50%;
   background: none; color: inherit; opacity: .6; cursor: pointer; transition: background .15s, opacity .15s, transform .1s; }

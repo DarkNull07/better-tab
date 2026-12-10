@@ -10,12 +10,15 @@ import { note } from './quiet-errors.js';
 
 const API = 'https://api.todoist.com/api/v1';
 const AUTH = 'todoist:auth';
-const memo = new Map(); // widget id -> { at, key, tasks, projects } so a redraw is instant
+const memo = new Map(); // 'widget id|view' -> { at, key, tasks, projects } so a redraw (or switching back to a view) is instant
+const forget = (id) => { for (const k of memo.keys()) if (k.startsWith(id + '|')) memo.delete(k); };
 
 const LOGO = '<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#e44332"/><path fill="#fff" d="M7 11.2l8.6-5 .4.2 8.6 5c.4.2.4.8 0 1L16 17.4c-.2.1-.5.1-.7 0L7 12.4c-.5-.3-.5-.9 0-1.2zm0 5l8.3 4.8c.2.1.5.1.7 0l8.6-5v1.9L16 22.8c-.2.1-.5.1-.7 0L7 18v-1.8zm0 4.8l8.3 4.8c.2.1.5.1.7 0l8.6-5v1.9L16 27.6c-.2.1-.5.1-.7 0L7 22.8V21z" opacity=".95"/></svg>';
 const I = {
   refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.6-4.5L4 8M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.6 4.5L20 16M20 20v-4h-4"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10l5 5 5-5"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 12.5l4.2 4.2 8.8-9.2"/></svg>',
   tick: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 12.5l4 4 8-9"/></svg>',
 };
 
@@ -124,7 +127,7 @@ export const todoistWidgets = {
       body.innerHTML = `
         <div class="td">
           <div class="td-head">
-            <span class="td-logo">${LOGO}</span><b class="td-title"></b><span class="td-count"></span>
+            <span class="td-logo">${LOGO}</span><button type="button" class="td-title" aria-haspopup="menu" aria-expanded="false" title="Switch list"><span class="td-title-t"></span>${I.chev}</button><span class="td-count"></span>
             <button type="button" class="td-btn td-add" aria-label="Add a task" title="Add a task">${I.plus}</button>
             <button type="button" class="td-btn td-refresh" aria-label="Refresh" title="Refresh">${I.refresh}</button>
           </div>
@@ -133,12 +136,71 @@ export const todoistWidgets = {
           </form>
           <ul class="td-list" aria-live="polite"></ul>
           <div class="td-msg" hidden></div>
+          <div class="td-views" role="menu" aria-label="Show" hidden></div>
           <div class="td-undo" hidden><span></span><button type="button">Undo</button></div>
         </div>`;
       const $ = (s) => body.querySelector(s);
       const list = $('.td-list'), msg = $('.td-msg'), quick = $('.td-quick'), input = $('.td-input');
-      const [, viewName] = viewOf(d);
-      $('.td-title').textContent = d.view === 'filter' ? (d.filter || 'Custom') : viewName;
+      const views = $('.td-views'), titleBtn = $('.td-title');
+      const setTitle = () => { $('.td-title-t').textContent = d.view === 'filter' ? (d.filter || 'Custom') : viewOf(d)[1]; };
+      setTitle();
+      const viewKey = () => JSON.stringify([d.view || 'today', d.filter || '']);
+      const mkey = () => `${w.id}|${viewKey()}`;
+
+      // The title is a menu: switch between Today, Next 7 days, Inbox and All tasks right here.
+      function closeViews() {
+        if (views.hidden) return;
+        views.hidden = true;
+        titleBtn.setAttribute('aria-expanded', 'false');
+        document.removeEventListener('pointerdown', outside, true);
+      }
+      const outside = (e) => { if (!views.contains(e.target) && !titleBtn.contains(e.target)) closeViews(); };
+      function openViews() {
+        const cur = d.view || 'today';
+        const opts = VIEWS.filter(([v]) => v !== 'filter' || d.filter);
+        views.innerHTML = '';
+        for (const [v, name] of opts) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.setAttribute('role', 'menuitemradio');
+          b.setAttribute('aria-checked', String(v === cur));
+          b.innerHTML = `<span></span>${v === cur ? I.check : ''}`;
+          b.firstChild.textContent = v === 'filter' ? d.filter : name;
+          b.addEventListener('click', () => { closeViews(); switchTo(v); });
+          views.append(b);
+        }
+        const edit = document.createElement('button');
+        edit.type = 'button';
+        edit.setAttribute('role', 'menuitem');
+        edit.className = 'td-views-edit';
+        edit.textContent = d.filter ? 'Edit filter…' : 'Custom filter…';
+        edit.addEventListener('click', () => { closeViews(); api.openSettings?.(); });
+        views.append(edit);
+        views.hidden = false;
+        titleBtn.setAttribute('aria-expanded', 'true');
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          views.animate([{ opacity: 0, transform: 'scale(.94) translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.32,.72,0,1)' });
+        }
+        views.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+        document.addEventListener('pointerdown', outside, true);
+      }
+      titleBtn.addEventListener('click', () => (views.hidden ? openViews() : closeViews()));
+      views.addEventListener('keydown', (e) => {
+        const items = [...views.querySelectorAll('button')];
+        const i = items.indexOf(document.activeElement);
+        if (e.key === 'Escape') { e.stopPropagation(); closeViews(); titleBtn.focus(); }
+        else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus(); }
+      });
+      function switchTo(v) {
+        if (v === (d.view || 'today')) return;
+        d.view = v;
+        api.save();
+        setTitle();
+        data = null;
+        list.replaceChildren();
+        $('.td-count').textContent = '';
+        go();
+      }
       let token = null, data = null, loading = false;
 
       function message(text, action, onAction) {
@@ -154,7 +216,7 @@ export const todoistWidgets = {
         if (!data) return;
         const tasks = sortTasks(data.tasks);
         $('.td-count').textContent = tasks.length ? String(tasks.length) : '';
-        if (!tasks.length) { message(d.view === 'today' || !d.view ? 'All clear for today. 🎉' : 'Nothing here.'); return; }
+        if (!tasks.length) { message(d.view === 'today' || !d.view ? 'All clear for today. 🎉' : d.view === 'inbox' ? 'Inbox zero. 🎉' : 'Nothing here.'); return; }
         msg.hidden = true;
         list.hidden = false;
         list.replaceChildren(...tasks.map((t, i) => row(t, fan ? i : -1)));
@@ -224,7 +286,7 @@ export const todoistWidgets = {
           }
           // a repeating task moves to its next date instead of going away: load it again
           if (t.due?.is_recurring) go(true);
-          else { data.tasks = data.tasks.filter((x) => x.id !== t.id); memo.set(w.id, { ...memo.get(w.id), tasks: data.tasks }); draw(); }
+          else { data.tasks = data.tasks.filter((x) => x.id !== t.id); memo.set(mkey(), { ...memo.get(mkey()), tasks: data.tasks }); draw(); }
         }, 380);
         showUndo('Completed', async () => {
           await td(token, `/tasks/${encodeURIComponent(t.id)}/reopen`, { method: 'POST' }).catch(note);
@@ -273,27 +335,28 @@ export const todoistWidgets = {
         const auth = await getAuth();
         token = auth?.token || null;
         if (!token) return message('Connect Todoist to see your tasks here.', 'Connect', () => api.connect?.());
-        const key = JSON.stringify([d.view, d.filter]);
-        const hit = memo.get(w.id);
-        if (hit && hit.key === key) {
+        const key = viewKey(), mk = mkey();
+        const hit = memo.get(mk);
+        if (hit) {
           data = hit; draw();
           if (!force && Date.now() - hit.at < 2 * 60000) return;
         }
-        if (loading) return;
-        loading = true;
+        if (loading === key) return;
+        loading = key;
         $('.td-refresh').classList.add('spin');
         try {
           const got = await load(token, d);
-          data = { ...got, at: Date.now(), key };
-          memo.set(w.id, data);
+          memo.set(mk, { ...got, at: Date.now(), key });
+          if (key !== viewKey()) return; // switched to another list meanwhile
+          data = memo.get(mk);
           if (body.isConnected) draw(!hit);
         } catch (e) {
-          if (!body.isConnected) return;
+          if (!body.isConnected || key !== viewKey()) return;
           if (e.status === 401 || e.status === 403) message('Todoist didn’t accept the token. It may have been reset.', 'Reconnect', () => api.connect?.());
           else if (!data) message(e.message || 'Couldn’t reach Todoist right now.', 'Try again', () => go(true));
         } finally {
-          loading = false;
-          $('.td-refresh').classList.remove('spin');
+          if (loading === key) loading = false;
+          if (!loading) $('.td-refresh').classList.remove('spin');
         }
       }
 
@@ -359,7 +422,7 @@ export const todoistWidgets = {
         { label: 'Refresh every', choice: [['5', '5m'], ['10', '10m'], ['30', '30m']], get: () => String(d.every || 10), set: (v) => { d.every = +v; } },
         {
           actions: [
-            { label: 'Refresh now', run: () => { memo.delete(w.id); w._force = true; } },
+            { label: 'Refresh now', run: () => { forget(w.id); w._force = true; } },
             { label: 'Open Todoist', run: () => { open('https://app.todoist.com/app/today', '_blank', 'noopener'); } },
           ],
         },
