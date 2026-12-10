@@ -662,6 +662,8 @@ function needsIcon(app) {
 // Ids of apps kept in a folder widget in this mode: they're shown there, not on the bar.
 // App folders hold shortcuts: every app stays on the bar.
 const barApps = () => profile().apps;
+// Set once the widget layer exists: keeps app tiles on the grid in step with the bar.
+let syncGridApps = () => {};
 
 async function renderDock() {
   const apps = barApps();
@@ -694,6 +696,7 @@ async function renderDock() {
   }
   if (!apps.length) setDrawer(false);
   updateArrows();
+  syncGridApps();
   if (animate) {
     glideDockWidth(fromW);
     play(before, tiles(), { key: tileKey });
@@ -938,6 +941,7 @@ menu.addEventListener('click', async (e) => {
       apps.splice(i, 1);
       other.apps.push(menuApp);
       save(); renderDock();
+      syncGridApps({ prune: true });
       break;
     }
     case 'remove': removeApp(menuApp); break;
@@ -949,6 +953,7 @@ async function removeApp(app) {
   p.apps = p.apps.filter((a) => a !== app);
   iconCache.delete(app.id);
   await store.remove('icon:' + app.id);
+  syncGridApps({ prune: true });
   save();
   renderDock();
 }
@@ -1418,6 +1423,7 @@ function renderWidgetCards() {
   const box = $('#widgetCards');
   box.innerHTML = '';
   for (const [type, t] of Object.entries(WIDGET_TYPES)) {
+    if (t.hidden) continue;
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'widget-card';
@@ -2747,7 +2753,11 @@ const widgets = createWidgetLayer({
   getList: () => (profile().widgets = profile().widgets || []),
   save,
   getSettings: () => state.settings,
-  apps: { all: () => profile().apps, onBar: barApps, icon: iconSrc, changed: () => renderDock() },
+  apps: {
+    all: () => profile().apps, onBar: barApps, icon: iconSrc, changed: () => renderDock(),
+    newTab: (app) => !!state.settings.appsNewTab && !app.builtin,
+    edit: (id) => { const app = findApp(id); if (app) openEditor(app); },
+  },
   // The other modes, for a widget's right-click "Move to …".
   modes: {
     others: () => (modesOn() ? state.profiles.filter((p) => p.id !== state.activeProfile).map((p) => ({ id: p.id, name: p.name })) : []),
@@ -2769,6 +2779,7 @@ const widgets = createWidgetLayer({
     };
   },
 });
+syncGridApps = (opts) => widgets.syncApps(opts);
 
 /* ============================ boot ============================ */
 

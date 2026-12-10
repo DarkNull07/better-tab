@@ -33,7 +33,7 @@ const nameShown = (w) => {
 
 export const WIDGET_SIZES = [['2x2', '2×2'], ['2x4', '2×4'], ['4x2', '4×2'], ['4x4', '4×4']];
 const LEGACY_SIZE = { s: '2x2', m: '4x2', l: '4x4', xl: '4x4', '6x4': '4x4' }; // 6×4 is gone: 4×4 is the largest
-const CELLS = { '2x2': [2, 2], '2x4': [2, 4], '4x2': [4, 2], '4x4': [4, 4], '6x4': [6, 4] }; // [across, down]
+const CELLS = { '1x1': [1, 1], '2x2': [2, 2], '2x4': [2, 4], '4x2': [4, 2], '4x4': [4, 4], '6x4': [6, 4] }; // [across, down]
 // Laptop screens (MacBook Air 13", MacBook Pro 14", most 13–14" laptops: under 1600 points wide)
 // get a fixed 14 columns, so widgets aren't squeezed. Wider screens fit as many as before.
 const LAPTOP_W = 1600;
@@ -45,7 +45,7 @@ const FULL_TEXT = 'Widget space is full. Remove a widget to add another';
 const cellCount = (w) => { const [a, d] = CELLS[w.size] || CELLS['4x2']; return a * d; };
 const usedCells = (list, except) => list.reduce((n, x) => n + (x === except ? 0 : cellCount(x)), 0);
 // The sizes a widget type offers (optional `sizes` on its entry), in WIDGET_SIZES order.
-const sizesOf = (type) => WIDGET_SIZES.filter(([id]) => (WIDGET_TYPES[type]?.sizes ? WIDGET_TYPES[type].sizes.includes(id) : id !== '2x4'));
+const sizesOf = (type) => (WIDGET_TYPES[type]?.size === '1x1' ? [['1x1', '1×1']] : WIDGET_SIZES.filter(([id]) => (WIDGET_TYPES[type]?.sizes ? WIDGET_TYPES[type].sizes.includes(id) : id !== '2x4')));
 function applySize(w) {
   if (LEGACY_SIZE[w.size]) w.size = LEGACY_SIZE[w.size];
   // Before sizes read columns × rows, "2x4" meant the wide size; those become 4x2 once.
@@ -422,6 +422,48 @@ export const WIDGET_TYPES = {
   //   Expanded: grows on its own: 2×2 holds 4 apps, then 4×2, 4×4.
   //   Compact:  always 2×2. Three apps and a "More" tile that opens the whole folder in a popup
   //             (with Add there). With three apps or fewer, the last tile is Add instead.
+  /* ---------- one app, straight on the grid (dragged off the bar) ---------- */
+  app: {
+    name: 'App',
+    description: 'One app on the grid. Drag it here from the bar.',
+    icon: ICONS.folder,
+    hidden: true, // not in the Add widget sheet: made by dropping an app on the grid
+    size: '1x1',
+    hideName: true,
+    dragAnywhere: true, // the whole tile is the handle; a click still opens the app
+    create: () => ({ appId: null }),
+    mount(body, w, api) {
+      const app = (api.apps?.all() || []).find((a) => a.id === w.data.appId);
+      body.innerHTML = '';
+      const a = document.createElement('a');
+      a.className = 'wa-app';
+      a.draggable = false;
+      if (!app) { a.classList.add('gone'); a.title = 'This app was removed'; body.append(a); return; }
+      a.href = app.url;
+      a.title = app.name;
+      a.setAttribute('aria-label', app.name);
+      if (api.apps.newTab?.(app)) { a.target = '_blank'; a.rel = 'noopener'; }
+      const img = document.createElement('img');
+      img.alt = '';
+      img.draggable = false;
+      img.decoding = 'async';
+      img.dataset.appIcon = app.id;
+      img.src = api.apps.icon(app);
+      const name = document.createElement('span');
+      name.className = 'wa-name';
+      name.textContent = app.name;
+      a.append(img, name);
+      // Moving it around must not open it: only a click that stayed put does.
+      let down = null;
+      a.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
+      a.addEventListener('click', (e) => {
+        const moved = down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4;
+        down = null;
+        if (moved || body.closest('.widget')?.classList.contains('dragging')) e.preventDefault();
+      });
+      body.append(a);
+    },
+  },
   folder: {
     name: 'App folder',
     description: 'Shortcuts to your apps, grouped in a folder. They stay on the bar too.',
@@ -1807,10 +1849,11 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   function enableDrag(el, w) {
     el.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
-      if (e.target.closest('button, a, input, textarea, select, label, [contenteditable="true"]')) return;
+      const anywhere = !!WIDGET_TYPES[w.type]?.dragAnywhere;
+      if (e.target.closest(anywhere ? 'button, input, textarea, select' : 'button, a, input, textarea, select, label, [contenteditable="true"]')) return;
       const r = el.getBoundingClientRect();
       const x = e.clientX - r.left, y = e.clientY - r.top;
-      const onHead = y <= 44;
+      const onHead = anywhere || y <= 44;
       const onEdge = x <= EDGE || y <= EDGE || r.width - x <= EDGE || r.height - y <= EDGE;
       // leave scrollbars alone
       const t = e.target;
@@ -2014,11 +2057,18 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     const swatches = colors ? '<div class="ctx-swatches" role="radiogroup" aria-label="Colour">'
       + colors.map(([c, name]) => `<button type="button" role="radio" data-act="color" data-color="${c}" title="${name}" aria-label="${name}" aria-checked="${(w.data.color || colors[0][0]) === c}" style="--sw:${c}"></button>`).join('')
       + '</div><hr>' : '';
-    ctxMenu.innerHTML = swatches + (folderFull ? '<button type="button" role="menuitem" data-act="add-app">Add app</button><hr>' : '')
+    if (w.type === 'app') {
+      const gone = !apps?.all().some((a) => a.id === w.data.appId);
+      ctxMenu.innerHTML = (gone ? '' : '<button type="button" role="menuitem" data-act="app-open">Open</button>'
+        + '<button type="button" role="menuitem" data-act="app-new">Open in new tab</button>'
+        + '<button type="button" role="menuitem" data-act="app-edit">Edit app…</button><hr>')
+        + '<button type="button" role="menuitem" data-act="remove" class="danger">Remove from grid</button>';
+    } else ctxMenu.innerHTML = swatches + (folderFull ? '<button type="button" role="menuitem" data-act="add-app">Add app</button><hr>' : '')
       + (canEdit(WIDGET_TYPES[w.type]) ? '<button type="button" role="menuitem" data-act="edit">Settings</button>' : '')
       + '<button type="button" role="menuitem" data-act="settings">Appearance</button>' + moveItem
       + '<hr><button type="button" role="menuitem" data-act="remove" class="danger">Remove widget</button>';
-    if (others.length === 1) ctxMenu.querySelector('[data-act="mode"]').textContent = `Move to ${others[0].name}`;
+    const modeBtn = ctxMenu.querySelector('[data-act="mode"]');
+    if (modeBtn) modeBtn.textContent = `Move to ${others[0].name}`;
     ctxMenu.hidden = false;
     const mw = ctxMenu.offsetWidth, mh = ctxMenu.offsetHeight;
     ctxMenu.style.left = Math.min(e.clientX, innerWidth - mw - 8) + 'px';
@@ -2054,6 +2104,9 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     }
     closeCtx();
     if (act === 'mode') moveToMode(w, btn.dataset.mode);
+    if (act === 'app-open') mounted.get(w.id)?.querySelector('.wa-app')?.click();
+    if (act === 'app-new') { const app = apps?.all().find((a) => a.id === w.data.appId); if (app) window.open(app.url, '_blank', 'noopener'); }
+    if (act === 'app-edit') apps?.edit?.(w.data.appId);
     if (act === 'settings') openMenu(w, ctxAt);
     if (act === 'edit') openConnect(w, ctxAt);
     if (act === 'remove') remove(w);
@@ -2144,6 +2197,91 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     return list.every((w) => w.gx == null || w.gy + cellsOf(w)[1] <= Math.max(2, rows));
   }
 
-  return { render, add, addToMode, fitsAbove, reset: () => { for (const el of mounted.values()) el.remove(); mounted.clear(); render(); } };
+  /* ---------- apps dragged off the bar onto the grid ---------- */
+  // Drop an app from the bar on an empty spot and it gets its own tile there (it stays on the bar too).
+  // Dropping one that's already on the grid moves it.
+  const isAppDrag = (e) => !!e.dataTransfer?.types?.includes('application/x-app-id');
+  function dropSpot(e, except = null) {
+    if (layer.classList.contains('hidden-widgets')) return null;
+    if (e.target.closest?.('.dock-wrap, .widget, dialog, .menu')) return null; // the bar and folders handle their own
+    const b = bounds();
+    if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) return null;
+    const g = grid();
+    if (!gridOn()) return { g, free: true };
+    const x = Math.floor((e.clientX - g.left) / g.pitch), y = Math.floor((e.clientY - g.top) / g.pitchY);
+    const taken = takenBy(getList(), except);
+    const p = fitsAt(g, taken, x, y, 1, 1) ? { x, y } : nearestSpot(g, taken, x, y, 1, 1);
+    return p ? { g, p } : null;
+  }
+  function hideDrop() {
+    if (!slot.classList.contains('on') && !layer.classList.contains('moving')) return;
+    slot.classList.remove('on');
+    showZones(false);
+  }
+  document.addEventListener('dragover', (e) => {
+    if (!isAppDrag(e)) return;
+    const d = dropSpot(e);
+    if (!d) return hideDrop();
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (d.free) return;
+    const { g, p } = d;
+    slot.style.width = g.unit + 'px';
+    slot.style.height = g.unit + 'px';
+    const at = cellPx(g, p);
+    slot.style.transform = `translate(${at.x}px, ${at.y}px)`;
+    cellsEl.style.setProperty('--mx', e.clientX - g.left + 'px');
+    cellsEl.style.setProperty('--my', e.clientY - g.top + 'px');
+    showZones(true);
+    slot.classList.add('on');
+  });
+  document.addEventListener('dragend', hideDrop);
+  document.addEventListener('drop', (e) => {
+    if (!isAppDrag(e)) return;
+    hideDrop();
+    const id = e.dataTransfer.getData('application/x-app-id');
+    if (!id || !apps?.all().some((a) => a.id === id)) return;
+    const list = getList();
+    let w = list.find((x) => x.type === 'app' && x.data?.appId === id);
+    const d = dropSpot(e, w);
+    if (!d) return;
+    e.preventDefault();
+    const fresh = !w;
+    if (fresh) {
+      if (usedCells(list) + 1 > capacity()) return showNoRoom(FULL_TEXT);
+      w = { id: 'w_' + uid(), type: 'app', dock: 'free', sz: 2, size: '1x1', showName: false, data: { appId: id } };
+    }
+    const { g } = d;
+    const p = d.free
+      ? { x: Math.max(0, Math.round((e.clientX - g.unit / 2 - g.left) / g.pitch)), y: Math.max(0, Math.round((e.clientY - g.unit / 2 - g.top) / g.pitchY)) }
+      : d.p;
+    w.gx = p.x; w.gy = p.y;
+    if (d.free) { w.x = (e.clientX - g.unit / 2) / innerWidth; w.y = (e.clientY - g.unit / 2) / innerHeight; }
+    else { const at = cellPx(g, p); w.x = at.x / innerWidth; w.y = at.y / innerHeight; }
+    if (fresh) list.push(w);
+    save(); render();
+    const el = mounted.get(w.id);
+    if (d.free && el) place(el, w);
+    if (fresh && el) { el.classList.add('just-added'); setTimeout(() => el.classList.remove('just-added'), 700); }
+  });
+
+  // Keep app tiles in step with the apps: new name, address or new-tab setting redraws them;
+  // with prune, tiles whose app is gone (removed, moved to another mode) go too.
+  function syncApps({ prune = false } = {}) {
+    const all = apps?.all() || [];
+    const list = getList();
+    let gone = false;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const w = list[i];
+      if (w.type !== 'app') continue;
+      const app = all.find((a) => a.id === w.data?.appId);
+      if (!app) { if (prune) { list.splice(i, 1); gone = true; } continue; }
+      const a = mounted.get(w.id)?.querySelector('.wa-app');
+      if (a && (a.getAttribute('href') !== app.url || a.title !== app.name || (a.target === '_blank') !== !!apps.newTab?.(app))) refresh(w);
+    }
+    if (gone) { save(); render(); }
+  }
+
+  return { render, add, addToMode, fitsAbove, syncApps, reset: () => { for (const el of mounted.values()) el.remove(); mounted.clear(); render(); } };
 }
 
