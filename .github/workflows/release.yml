@@ -1,11 +1,16 @@
 # Publishes the GitHub release that BetterTab's update check (js/updates.js) and "Update now"
 # (js/updater.js) read: a BetterTab.zip with the extension in a BetterTab/ folder.
-# Either push a tag like v1.2.0, or create a release with that tag on GitHub (Releases → Draft a
-# new release): both build the zip and attach it. The tag must match "version" in manifest.json.
+# Three ways in, all building the same zip:
+#  - push to main with a new "version" in manifest.json: the release v<version> is made by itself
+#    (a push that keeps the version publishes nothing);
+#  - push a tag like v1.2.0;
+#  - create a release with that tag on GitHub (Releases → Draft a new release).
+# A tag must match "version" in manifest.json.
 name: Release
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
   release:
     types: [published]
@@ -19,17 +24,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check the tag matches manifest.json
+      - name: Work out the version (and whether there's anything to publish)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          tag="${GITHUB_REF_NAME#v}"
           ver="$(jq -r .version manifest.json)"
+          echo "VERSION=$ver" >> "$GITHUB_ENV"
+          if [ "$GITHUB_REF_TYPE" = branch ]; then
+            # A push to main: publish only when this version has no release yet.
+            echo "TAG=v$ver" >> "$GITHUB_ENV"
+            if gh release view "v$ver" >/dev/null 2>&1; then
+              echo "v$ver is already released; bump the version in manifest.json to publish a new one."
+              echo "SKIP=1" >> "$GITHUB_ENV"
+            fi
+            exit 0
+          fi
+          tag="${GITHUB_REF_NAME#v}"
           if [ "$tag" != "$ver" ]; then
             echo "::error::Tag v$tag doesn't match manifest.json version $ver"
             exit 1
           fi
-          echo "VERSION=$ver" >> "$GITHUB_ENV"
+          echo "TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
 
       - name: Build BetterTab.zip
+        if: env.SKIP != '1'
         run: |
           mkdir -p build/BetterTab
           rsync -a --exclude .git --exclude .github --exclude build --exclude '*.zip' --exclude .DS_Store ./ build/BetterTab/
@@ -37,13 +55,16 @@ jobs:
           unzip -l BetterTab.zip | tail -1
 
       - name: Publish the release (or add the zip to the one made on GitHub)
+        if: env.SKIP != '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" BetterTab.zip --clobber
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" BetterTab.zip --clobber
           else
-            gh release create "$GITHUB_REF_NAME" BetterTab.zip \
+            # From main, this also makes the tag, on the commit that was pushed.
+            gh release create "$TAG" BetterTab.zip \
+              --target "$GITHUB_SHA" \
               --title "BetterTab $VERSION" \
               --generate-notes \
               --latest

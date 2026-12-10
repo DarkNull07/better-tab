@@ -76,8 +76,9 @@ A few ideas guide every decision:
 **Widgets**
 - To-do, Notes, Sticky note, Pomodoro, World clock, Weather, Calendar, Events, App folder
 - Gmail accounts: every Gmail account signed in on your browser, one click to each inbox, with unread counts. It rests as a small Gmail icon and opens on hover (or stays open, or opens on click), in every mode, Work included
-- Todoist: today's tasks (or the next 7 days, Inbox, any filter), tick to complete with undo, and quick add with Todoist's shorthand (`Call mum tomorrow 6pm p1 #Home`)
+- Todoist: today's tasks, the next 7 days, your Inbox, all tasks or any filter (switch from the widget's title), tick to complete with undo, and quick add with Todoist's shorthand (`Call mum tomorrow 6pm p1 #Home`)
 - App folders that grow with your apps, or stay a compact square with the rest one click away
+- Drag any app from the bar onto an empty spot of the widget grid to give it its own icon there (it stays on the bar too); drag it around, right-click to edit or remove
 - GitHub contributions, GitLab, Jira and Pinterest
 - Snap to a grid or move freely; several sizes; each has its own small settings menu
 
@@ -190,14 +191,10 @@ There's no build step. Edit a file, press **↻ reload** on the extension card, 
 
 ## Releasing a new version
 
-1. Bump `"version"` in `manifest.json` (for example `1.2.0`) and commit.
-2. Publish it, either way:
-   - On GitHub: **Releases → Draft a new release**, type the tag `v1.2.0` (create it on publish), then **Publish release**, or
-   - From a terminal:
-     ```bash
-     git tag v1.2.0 && git push origin v1.2.0
-     ```
-3. The **Release** workflow (`.github/workflows/release.yml`) checks the tag matches the manifest, builds `BetterTab.zip` and attaches it to the release.
+1. Bump `"version"` in `manifest.json` (for example `1.3.0`), commit and push to `main`.
+2. That's it: the **Release** workflow (`.github/workflows/release.yml`) sees a version with no release yet, builds `BetterTab.zip` and publishes the release `v1.3.0` with it. Pushes that keep the version publish nothing.
+
+Pushing a tag (`v1.3.0`) or drafting a release on GitHub (**Releases → Draft a new release**) works too; the tag has to match the manifest.
 
 Within a day every installed copy shows the update notice; **Settings → About → Check now** finds it right away, and **Update now** installs it in place.
 
