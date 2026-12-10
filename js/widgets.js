@@ -1070,9 +1070,10 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   const bounds = (opts) => (getBounds ? getBounds(opts) : { left: 8, top: 8, right: innerWidth - 8, bottom: innerHeight - 8 });
   function clampTo(x, y, w, h) {
     const b = bounds();
+    const bottom = gridOn() ? b.bottom : b.dockTop ?? b.bottom; // free widgets stay above the bar
     return {
       x: Math.min(Math.max(b.left, x), Math.max(b.left, b.right - w)),
-      y: Math.min(Math.max(b.top, y), Math.max(b.top, b.bottom - h)),
+      y: Math.min(Math.max(b.top, y), Math.max(b.top, bottom - h)),
     };
   }
   layer.innerHTML = '<div class="w-free"></div><div class="w-zone"></div>';
@@ -1088,6 +1089,21 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   slot.className = 'w-slot';
   free.before(cellsEl, slot); // under the widgets
   let gridKey = '';
+  // Cells under the search bar, Keep watching and the app bar (the "holes" in bounds()):
+  // nothing can go there. Recomputed by grid().
+  let blocked = new Set(), blockedKey = '';
+  function holeCells(holes, g) {
+    const set = new Set();
+    if (!holes?.length) return set;
+    for (let i = 0; i < g.across; i++) {
+      const x = g.left + i * g.pitch;
+      for (let j = 0; j < g.down; j++) {
+        const y = g.top + j * g.pitchY;
+        if (holes.some((h) => x < h.right && x + g.unit > h.left && y < h.bottom && y + g.unit > h.top)) set.add(`${i},${j}`);
+      }
+    }
+    return set;
+  }
   // The grid is sized for the whole screen, not the window, so widgets keep their size and spot
   // when the window is resized. A narrower window shows part of it (scroll sideways for the rest);
   // a shorter one cuts it off above the bar. Both cut edges fade out.
@@ -1144,8 +1160,10 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   }
   // How many cells the widget area holds on this screen, as if Keep watching were off.
   function capacity() {
-    const m = measure(bounds({ noWatch: true }));
-    return m.fitAcross * Math.max(2, m.rows);
+    const b = bounds({ noWatch: true });
+    const m = measure(b);
+    const g = { across: m.fitAcross, down: Math.max(2, m.rows), left: b.left, top: b.top, unit: m.fullUnit, pitch: m.fullUnit * (1 + m.ratioX), pitchY: m.fullUnit * (1 + m.ratioY) };
+    return g.across * g.down - holeCells(b.holes, g).size;
   }
   function grid() {
     const b = bounds();
@@ -1190,6 +1208,13 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
       Object.assign(layer.querySelector('.w-zone').style, {
         left: b.left + 'px', top: b.top + 'px', width: viewW + 'px', height: (b.bottom - b.top) + 'px',
       });
+    }
+    blocked = gridOn() ? holeCells(b.holes, g) : new Set();
+    const bk = [...blocked].join(';');
+    if (bk !== blockedKey || cellsEl.dataset.k !== key) {
+      blockedKey = bk;
+      cellsEl.dataset.k = key;
+      [...cellsEl.children].forEach((c, n) => c.classList.toggle('off', blocked.has(`${n % across},${Math.floor(n / across)}`)));
     }
     paintScrollbar();
     return g;
@@ -1279,7 +1304,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   });
 
   function takenBy(list, except) {
-    const set = new Set();
+    const set = new Set(blocked);
     for (const x of list) {
       if (x === except || x.gx == null) continue;
       const [cw, ch] = cellsOf(x);
@@ -1376,6 +1401,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     const list = getList();
     list.splice(list.indexOf(w), 1);
     save(); render();
+    if (w.type === 'app') apps?.changed?.(); // back on the bar
   }
 
   // Redraw one widget after a setting changed, keeping its place.
@@ -1962,11 +1988,21 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     }
     showZones(true);
 
+    // An app tile can go back onto the bar: let go over it.
+    const bar = w.type === 'app' ? apps?.bar?.() : null;
+    let overBar = false;
     const move = (ev) => {
       if (ev.pointerId !== pid) return;
       const p = clampTo(ev.clientX - dx, ev.clientY - dy, r.width, r.height); // stays inside the widget area
       el.style.left = p.x + 'px';
       el.style.top = p.y + 'px';
+      if (bar) {
+        const br = bar.getBoundingClientRect();
+        overBar = ev.clientX >= br.left - 12 && ev.clientX <= br.right + 12 && ev.clientY >= br.top - 24 && ev.clientY <= br.bottom + 12;
+        bar.classList.toggle('drop-home', overBar);
+        el.classList.toggle('to-bar', overBar);
+        if (overBar) { slot.classList.remove('on'); return; }
+      }
       if (!snapping) return;
       const x = Math.round((p.x - g.left) / g.pitch);
       const y = Math.round((p.y - g.top) / g.pitchY);
@@ -1985,6 +2021,8 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
       removeEventListener('pointercancel', up);
       removeEventListener('keydown', key, true);
       document.body.classList.remove('dragging-widget');
+      bar?.classList.remove('drop-home');
+      el.classList.remove('to-bar');
       showZones(false);
       slot.classList.remove('on');
       el.classList.remove('dragging');
@@ -1992,6 +2030,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     };
     const finish = () => {
       const from = el.getBoundingClientRect();
+      if (overBar) { cleanup(); remove(w); return; } // back to the bar
       cleanup();
       if (!snapping) {
         // Free mode: it stays exactly where you let go.
@@ -2061,8 +2100,10 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
       const gone = !apps?.all().some((a) => a.id === w.data.appId);
       ctxMenu.innerHTML = (gone ? '' : '<button type="button" role="menuitem" data-act="app-open">Open</button>'
         + '<button type="button" role="menuitem" data-act="app-new">Open in new tab</button>'
-        + '<button type="button" role="menuitem" data-act="app-edit">Edit app…</button><hr>')
-        + '<button type="button" role="menuitem" data-act="remove" class="danger">Remove from grid</button>';
+        + '<button type="button" role="menuitem" data-act="app-edit">Edit app…</button><hr>'
+        + '<button type="button" role="menuitem" data-act="remove">Move back to the bar</button>'
+        + '<button type="button" role="menuitem" data-act="app-delete" class="danger">Delete app</button>')
+        + (gone ? '<button type="button" role="menuitem" data-act="remove" class="danger">Remove</button>' : '');
     } else ctxMenu.innerHTML = swatches + (folderFull ? '<button type="button" role="menuitem" data-act="add-app">Add app</button><hr>' : '')
       + (canEdit(WIDGET_TYPES[w.type]) ? '<button type="button" role="menuitem" data-act="edit">Settings</button>' : '')
       + '<button type="button" role="menuitem" data-act="settings">Appearance</button>' + moveItem
@@ -2107,6 +2148,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     if (act === 'app-open') mounted.get(w.id)?.querySelector('.wa-app')?.click();
     if (act === 'app-new') { const app = apps?.all().find((a) => a.id === w.data.appId); if (app) window.open(app.url, '_blank', 'noopener'); }
     if (act === 'app-edit') apps?.edit?.(w.data.appId);
+    if (act === 'app-delete') apps?.remove?.(w.data.appId);
     if (act === 'settings') openMenu(w, ctxAt);
     if (act === 'edit') openConnect(w, ctxAt);
     if (act === 'remove') remove(w);
@@ -2184,17 +2226,23 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     return true;
   }
 
-  // Would every widget still fit if the widget area ended at `bottom` (px from the top)?
-  // Used before turning on Keep watching, which takes room from the bottom of the area.
-  function fitsAbove(bottom) {
+  // Would every widget stay clear of these holes (the search bar, Keep watching and the bar)?
+  // Used before showing Keep watching, which takes room above the bar: it never pushes widgets away.
+  function fitsWith(holes) {
     const list = getList();
     if (!list.length) return true;
     if (!gridOn()) {
-      for (const el of mounted.values()) if (el.isConnected && el.getBoundingClientRect().bottom > bottom + 1) return false;
+      const hit = (r) => holes.some((h) => r.left < h.right && r.right > h.left && r.top < h.bottom && r.bottom > h.top);
+      for (const el of mounted.values()) if (el.isConnected && hit(el.getBoundingClientRect())) return false;
       return true;
     }
-    const { rows } = measure({ ...bounds(), bottom });
-    return list.every((w) => w.gx == null || w.gy + cellsOf(w)[1] <= Math.max(2, rows));
+    const cells = holeCells(holes, grid());
+    return list.every((w) => {
+      if (w.gx == null) return true;
+      const [cw, ch] = cellsOf(w);
+      for (let i = 0; i < cw; i++) for (let j = 0; j < ch; j++) if (cells.has(`${w.gx + i},${w.gy + j}`)) return false;
+      return true;
+    });
   }
 
   /* ---------- apps dragged off the bar onto the grid ---------- */
@@ -2203,7 +2251,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   const isAppDrag = (e) => !!e.dataTransfer?.types?.includes('application/x-app-id');
   function dropSpot(e, except = null) {
     if (layer.classList.contains('hidden-widgets')) return null;
-    if (e.target.closest?.('.dock-wrap, .widget, dialog, .menu')) return null; // the bar and folders handle their own
+    if (e.target.closest?.('#dockStack, .widget, dialog, .menu')) return null; // the bar and folders handle their own
     const b = bounds();
     if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) return null;
     const g = grid();
@@ -2260,6 +2308,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     else { const at = cellPx(g, p); w.x = at.x / innerWidth; w.y = at.y / innerHeight; }
     if (fresh) list.push(w);
     save(); render();
+    if (fresh) apps?.placed?.(id); // it leaves the bar
     const el = mounted.get(w.id);
     if (d.free && el) place(el, w);
     if (fresh && el) { el.classList.add('just-added'); setTimeout(() => el.classList.remove('just-added'), 700); }
@@ -2282,6 +2331,6 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     if (gone) { save(); render(); }
   }
 
-  return { render, add, addToMode, fitsAbove, syncApps, reset: () => { for (const el of mounted.values()) el.remove(); mounted.clear(); render(); } };
+  return { render, add, addToMode, fitsWith, syncApps, reset: () => { for (const el of mounted.values()) el.remove(); mounted.clear(); render(); } };
 }
 

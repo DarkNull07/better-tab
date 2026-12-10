@@ -531,6 +531,7 @@ function applyWidgetsShown() {
   b.setAttribute('aria-pressed', String(on));
   b.title = on ? 'Hide widgets' : 'Show widgets';
   b.setAttribute('aria-label', b.title);
+  if (booted) renderDock(); // apps on the grid go back to the bar while widgets are hidden
 }
 $('#widgetsBtn').addEventListener('click', () => {
   state.settings.widgetsShown = state.settings.widgetsShown === false;
@@ -659,9 +660,15 @@ function needsIcon(app) {
   return stale || oldPipeline || upgrade;
 }
 
-// Ids of apps kept in a folder widget in this mode: they're shown there, not on the bar.
-// App folders hold shortcuts: every app stays on the bar.
-const barApps = () => profile().apps;
+// App folders hold shortcuts: those apps stay on the bar. An app dragged onto the widget grid
+// moves there instead: it's off the bar while widgets are showing (hide widgets and it's back,
+// so every app stays one click away).
+const gridAppIds = () => (state.settings.widgetsShown === false ? new Set()
+  : new Set((profile().widgets || []).filter((w) => w.type === 'app').map((w) => w.data?.appId)));
+const barApps = () => {
+  const onGrid = gridAppIds();
+  return onGrid.size ? profile().apps.filter((a) => !onGrid.has(a.id)) : profile().apps;
+};
 // Set once the widget layer exists: keeps app tiles on the grid in step with the bar.
 let syncGridApps = () => {};
 
@@ -2610,6 +2617,30 @@ async function renderContinue() {
   setTimeout(updateContinueEdges, 450); // after the cards' entrance animation
 }
 
+// Where the search bar, Keep watching and the app bar sit, from their layout boxes (so an
+// animation in progress doesn't count), grown by the usual 14px gap. Widget cells under them are
+// off limits; everywhere else, down to the bottom of the screen, is the widget grid.
+function layoutBox(el) {
+  let x = 0, y = 0;
+  for (let e = el; e; e = e.offsetParent) { x += e.offsetLeft; y += e.offsetTop; }
+  return { left: x - 14, top: y - 14, right: x + el.offsetWidth + 14, bottom: y + el.offsetHeight + 14 };
+}
+let lastHoles = [];
+function dockHoles({ noWatch = false, probe = false } = {}) {
+  // The open drawer covers things for a moment; it doesn't take their place.
+  if (dock.classList.contains('open')) return lastHoles;
+  const measureNow = () => [searchEl, continueEl, dock].filter((el) => !el.hidden && el.offsetWidth).map(layoutBox);
+  if (noWatch && !continueEl.hidden) {
+    continueEl.hidden = true;
+    const holes = measureNow();
+    continueEl.hidden = false;
+    return holes;
+  }
+  const holes = measureNow();
+  if (!noWatch && !probe) lastHoles = holes;
+  return holes;
+}
+
 function dockTopWithoutWatch() {
   if (continueEl.hidden) return dockStack.getBoundingClientRect().top;
   continueEl.hidden = true;
@@ -2621,17 +2652,17 @@ function dockTopWithoutWatch() {
 // Would the widgets still fit with Keep watching showing? Measured by showing a stand-in card for
 // a moment (and putting things back) in the same frame, so nothing flashes on screen.
 function roomForWatch() {
-  let top;
-  if (!continueEl.hidden) top = dockStack.getBoundingClientRect().top;
+  let fits;
+  if (!continueEl.hidden) fits = widgets.fitsWith(dockHoles());
   else {
     const kids = [...continueRow.children];
     continueEl.hidden = false;
     continueRow.replaceChildren(watchCard(WATCH_SERVICES[0], { url: '#', title: ' ', position: 1, duration: 2, updatedAt: Date.now() }));
-    top = dockStack.getBoundingClientRect().top;
+    fits = widgets.fitsWith(dockHoles({ noWatch: false, probe: true }));
     continueRow.replaceChildren(...kids);
     continueEl.hidden = true;
   }
-  return widgets.fitsAbove(top - 14); // same 14px gap as getBounds
+  return fits;
 }
 
 function watchCard(svc, rec) {
@@ -2757,6 +2788,10 @@ const widgets = createWidgetLayer({
     all: () => profile().apps, onBar: barApps, icon: iconSrc, changed: () => renderDock(),
     newTab: (app) => !!state.settings.appsNewTab && !app.builtin,
     edit: (id) => { const app = findApp(id); if (app) openEditor(app); },
+    remove: (id) => { const app = findApp(id); if (app) removeApp(app); },
+    // An app was dropped on the grid: its tile left the bar mid-drag, so the bar's drag is over.
+    placed: () => { dragId = null; renderDock(); },
+    bar: () => dock,
   },
   // The other modes, for a widget's right-click "Move to …".
   modes: {
@@ -2775,7 +2810,10 @@ const widgets = createWidgetLayer({
       left,
       right,
       top: topEl.getBoundingClientRect().bottom + 14,
-      bottom: (noWatch ? dockTopWithoutWatch() : dockStack.getBoundingClientRect().top) - 14,
+      bottom: innerHeight - 14,
+      // Free placement (Move freely) still stops above the bar.
+      dockTop: (noWatch ? dockTopWithoutWatch() : dockStack.getBoundingClientRect().top) - 14,
+      holes: dockHoles({ noWatch }),
     };
   },
 });

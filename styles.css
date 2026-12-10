@@ -1025,6 +1025,7 @@ dialog.settings .wall-for { margin: 2px 0 8px; }
   mask-image: radial-gradient(circle 280px at var(--mx, -999px) var(--my, -999px), #000 25%, transparent 100%);
 }
 .w-grid span { border-radius: calc(var(--wu) * .2); background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); }
+.w-grid span.off { visibility: hidden; } /* under the search bar, Keep watching or the bar */
 .widget-layer.grid-mode.moving .w-grid { opacity: 1; }
 .w-slot {
   position: absolute; left: 0; top: 0; pointer-events: none; opacity: 0;
@@ -3087,3 +3088,9 @@ button.td-title:focus-visible { outline: 2px solid #e44332; outline-offset: 1px;
   .wa-app img { transition: none; }
   .wa-app:hover img { transform: none; }
 }
+
+/* Dragging an app tile back onto the bar */
+.dock.drop-home { box-shadow: 0 0 0 2px rgba(255,255,255,.55), 0 14px 40px rgba(0,0,0,.35); transform: scale(1.03); }
+.widget.type-app.dragging.to-bar .wa-app img { transform: scale(.82); opacity: .85; }
+.widget.type-app.dragging.to-bar .wa-name { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .dock.drop-home { transform: none; } }

@@ -78,7 +78,8 @@ A few ideas guide every decision:
 - Gmail accounts: every Gmail account signed in on your browser, one click to each inbox, with unread counts. It rests as a small Gmail icon and opens on hover (or stays open, or opens on click), in every mode, Work included
 - Todoist: today's tasks, the next 7 days, your Inbox, all tasks or any filter (switch from the widget's title), tick to complete with undo, and quick add with Todoist's shorthand (`Call mum tomorrow 6pm p1 #Home`)
 - App folders that grow with your apps, or stay a compact square with the rest one click away
-- Drag any app from the bar onto an empty spot of the widget grid to give it its own icon there (it stays on the bar too); drag it around, right-click to edit or remove
+- Drag any app from the bar onto an empty spot of the widget grid and it moves there, off the bar; drag it back onto the bar (or right-click → Move back to the bar) to return it. Hiding widgets puts them back on the bar for the moment
+- The widget grid runs all the way down the screen, beside the search bar and the app bar
 - GitHub contributions, GitLab, Jira and Pinterest
 - Snap to a grid or move freely; several sizes; each has its own small settings menu
 
