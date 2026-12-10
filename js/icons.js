@@ -1,16 +1,19 @@
 // Icon pipeline.
 //
-// Order of preference:
-//   1. The App Store icon (iTunes Search API, free, no key), matched by app name
-//      and the developer's website. These are real, opaque app icons.
-//   2. The site's own app icon: PWA manifest icons (maskable first) and
+// Order of preference (the site's own artwork always wins over a look-alike):
+//   1. The site's own app icon: PWA manifest icons (maskable first) and
 //      apple-touch-icon. Only trusted when the page didn't redirect to another
 //      host (e.g. mail.google.com → workspace.google.com would give Google's logo).
-//   3. Brandfetch "icon" (the brand's square social-profile icon), if a client ID
+//   2. Large site logos (<link rel="icon"> 96px+ or SVG) from the page itself.
+//   3. The App Store icon (iTunes Search API, free, no key), but ONLY when the
+//      developer's website is this site. Matching by name alone picked up other
+//      people's apps (e.g. "Monkeytype" → a cartoon monkey game).
+//   4. Brandfetch "icon" (the brand's square social-profile icon), if a client ID
 //      is set. Brandfetch only allows hotlinking, so we probe it with a plain <img>
 //      and store the URL, never the image bytes.
-//   4. Large site logos (<link rel="icon"> 96px+).
-//   5. The site's favicon (Google's favicon service, then Chrome's own cache).
+//   5. The site's favicon, as sharp as we can get it: Google's high-res favicon
+//      service, DuckDuckGo's, the page's own <link rel="icon">, /favicon.ico,
+//      Chrome's own cache (the icon you see on the tab), then Google's small one.
 //   6. A generated letter tile.
 //
 // Everything except Brandfetch is cached locally as a PNG.
@@ -22,7 +25,7 @@ const SIZE = 256;
 const hasChrome = typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL;
 
 // Bump when the lookup order changes so older cached icons get re-checked.
-export const ICON_PIPELINE = 4;
+export const ICON_PIPELINE = 5;
 
 export const SOURCE_LABEL = {
   brandfetch: 'Brandfetch',
@@ -31,6 +34,7 @@ export const SOURCE_LABEL = {
   appstore: 'App Store icon',
   site: 'Site logo',
   favicon: 'Favicon',
+  faviconhd: 'Favicon (HD)',
   custom: 'Custom',
   letter: 'Letter tile',
 };
@@ -159,8 +163,10 @@ export async function scanPage(pageUrl) {
       result.candidates.push({ url: href, size: size || 180, kind: 'touch' });
     } else if (rel === 'manifest') {
       manifestUrl = href;
-    } else if (/(^|\s)icon(\s|$)/.test(rel) && (size >= 96 || isSvg)) {
-      result.candidates.push({ url: href, size: size || 512, kind: 'site' });
+    } else if (/(^|\s)icon(\s|$)/.test(rel)) {
+      // Big ones are logos; small ones are the favicon the tab shows (used later, as a favicon).
+      if (size >= 96 || isSvg) result.candidates.push({ url: href, size: size || 512, kind: 'site' });
+      else result.candidates.push({ url: href, size: size || 32, kind: 'linkicon' });
     }
   }
 
@@ -199,8 +205,8 @@ function regDomain(host) {
 
 /**
  * Find the app's App Store icon by name. Only accepts a result whose title
- * matches the name, and needs the developer's website or name to match the
- * site unless the title is an exact or clear prefix match.
+ * matches the name AND whose developer is this site (website or maker name),
+ * so a same-named app from someone else is never used.
  */
 export async function appStoreIconUrl(pageUrl, name) {
   const n = norm(name);
@@ -223,9 +229,12 @@ export async function appStoreIconUrl(pageUrl, name) {
       if (!score) continue;
       let seller = '';
       try { seller = regDomain(new URL(it.sellerUrl).hostname); } catch { /* no website listed */ }
-      const sameMaker = seller === site || (siteLabel.length > 2 && norm(it.artistName).includes(siteLabel));
-      if (sameMaker) score += 3;
-      const ok = sameMaker ? score >= 5 : (score === 6 || (score === 4 && n.length >= 5));
+      // The developer must be this site: its listed website, or (for an exact title) its maker's name.
+      const sameSite = seller === site;
+      const sameName = siteLabel.length > 2 && norm(it.artistName).includes(siteLabel) && t === n;
+      if (!sameSite && !sameName) continue;
+      score += 3;
+      const ok = score >= 5;
       if (ok && score > bestScore) { best = it; bestScore = score; }
     }
     if (best) return best.artworkUrl512 || best.artworkUrl100 || null;
@@ -234,7 +243,7 @@ export async function appStoreIconUrl(pageUrl, name) {
 }
 
 function rankCandidates(cands) {
-  const order = { maskable: 0, touch: 1, site: 2 };
+  const order = { maskable: 0, touch: 1, site: 2, linkicon: 3 };
   const seen = new Set();
   return cands
     .filter((c) => c.url && !seen.has(c.url) && seen.add(c.url))
@@ -434,16 +443,7 @@ export async function resolveLocalIcon(pageUrl, { page = null, name = '', afterO
     } catch { return null; }
   };
 
-  // 1. App Store icon.
-  try {
-    const art = await appStoreIconUrl(pageUrl, name || page.name || prettyName(pageUrl));
-    if (art) {
-      const res = await tryLoad(art, 'appstore', 96);
-      if (res) return res;
-    }
-  } catch { /* App Store lookup is best-effort */ }
-
-  // 2. The site's own app icon (maskable PWA icon / apple-touch-icon).
+  // 1. The site's own app icon (maskable PWA icon / apple-touch-icon).
   const appIcons = ranked.filter((c) => c.kind === 'maskable' || c.kind === 'touch');
   if (page.trusted !== false && !appIcons.some((c) => c.kind === 'touch')) {
     appIcons.push({ url: new URL(pageUrl).origin + '/apple-touch-icon.png', kind: 'touch' });
@@ -453,29 +453,72 @@ export async function resolveLocalIcon(pageUrl, { page = null, name = '', afterO
     if (res) return res;
   }
 
-  // 3. Brandfetch (when a client ID is set).
-  if (afterOwnIcon) {
-    const res = await afterOwnIcon();
-    if (res) return res;
-  }
-
-  // 4. Large site logos.
+  // 2. Large site logos from the page itself.
   for (const c of ranked.filter((x) => x.kind === 'site')) {
     const res = await tryLoad(c.url, 'site', 96);
     if (res) return res;
   }
 
-  // 5. Favicon.
-  const fav = await tryLoad(`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`, 'favicon', 16);
-  if (fav) return fav;
-  if (hasChrome) {
-    const u = new URL(chrome.runtime.getURL('/_favicon/'));
-    u.searchParams.set('pageUrl', pageUrl);
-    u.searchParams.set('size', '64');
-    const res = await tryLoad(u.href, 'favicon', 1);
+  // 3. App Store icon, only from the site's own developer.
+  try {
+    const art = await appStoreIconUrl(pageUrl, name || page.name || prettyName(pageUrl));
+    if (art) {
+      const res = await tryLoad(art, 'appstore', 96);
+      if (res) return res;
+    }
+  } catch { /* App Store lookup is best-effort */ }
+
+  // 4. Brandfetch (when a client ID is set).
+  if (afterOwnIcon) {
+    const res = await afterOwnIcon();
+    if (res) return res;
+  }
+
+  // 5. The favicon, sharpest first. Each service answers 404 (not a stand-in globe) when it has
+  //    nothing, except Google's small one, which is why that one is last.
+  const origin = new URL(pageUrl).origin;
+  const favicons = [
+    [`https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&url=${encodeURIComponent(origin)}&size=256`, 48, 'faviconhd'],
+    [`https://icons.duckduckgo.com/ip3/${encodeURIComponent(domain)}.ico`, 32],
+    ...ranked.filter((x) => x.kind === 'linkicon').map((c) => [c.url, 16]),
+    [origin + '/favicon.ico', 16],
+  ];
+  if (hasChrome) favicons.push([chromeFavicon(pageUrl), 1, 'favicon', true]);
+  favicons.push([`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`, 16]);
+  for (const [url, min, kind = 'favicon', notGlobe = false] of favicons) {
+    // Chrome answers with its grey globe for a site it hasn't seen: that's no icon at all.
+    if (notGlobe && await isDefaultFavicon(url)) continue;
+    const res = await tryLoad(url, kind, min);
     if (res) return res;
   }
   return { kind: 'data', dataUrl: letterTile(name || prettyName(pageUrl)), source: 'letter' };
+}
+
+/* ---------- Chrome's own favicon cache ---------- */
+
+function chromeFavicon(pageUrl) {
+  const u = new URL(chrome.runtime.getURL('/_favicon/'));
+  u.searchParams.set('pageUrl', pageUrl);
+  u.searchParams.set('size', '64');
+  return u.href;
+}
+// A small fingerprint of an image, to compare it with Chrome's stand-in globe.
+async function fingerprint(url) {
+  const img = await loadImage(url);
+  const c = document.createElement('canvas');
+  c.width = c.height = 16;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(img, 0, 0, 16, 16);
+  if (img._objectUrl) URL.revokeObjectURL(img._objectUrl);
+  return Array.from(g.getImageData(0, 0, 16, 16).data, (v) => v >> 4).join('');
+}
+let globe = null;
+async function isDefaultFavicon(url) {
+  try {
+    globe = globe || fingerprint(chromeFavicon('https://bettertab-no-such-site.invalid/'));
+    const [a, b] = await Promise.all([globe, fingerprint(url)]);
+    return a === b;
+  } catch { return true; }
 }
 
 /** Custom icon from a pasted image link. */

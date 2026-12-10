@@ -4,11 +4,16 @@
 //
 // The only request is to api.github.com (public, no sign-in), and it sends nothing about you.
 // Versions compare by their numbers: manifest "1.0.0" vs a release tagged "v1" or "v1.0.0".
+//
+// Releases come from github.com/DarkNull07/better-tab. Pushing a tag like v1.2.0 there builds
+// BetterTab.zip and publishes the release by itself (.github/workflows/release.yml). If a tag has
+// no release yet, the newest tag is used, with GitHub's zip of that tag as the download.
 import * as store from './store.js';
 import { note } from './quiet-errors.js';
 
-export const REPO = 'rahul-codes-insta/better-tab';
-const API = `https://api.github.com/repos/${REPO}/releases/latest`;
+export const REPO = 'DarkNull07/better-tab';
+export const REPO_URL = `https://github.com/${REPO}`;
+const API = `https://api.github.com/repos/${REPO}`;
 const KEY = 'upd:last';            // { at, latest } — the last check, so it runs once a day
 const DISMISSED = 'upd:dismissed'; // the version whose notice you closed
 const DAY = 24 * 60 * 60 * 1000;
@@ -30,15 +35,33 @@ export function compareVersions(a, b) {
   return 0;
 }
 
+async function gh(path, signal) {
+  const r = await fetch(API + path, { headers: { Accept: 'application/vnd.github+json' }, credentials: 'omit', cache: 'no-store', signal });
+  if (!r.ok) { const e = new Error(`GitHub ${path} ${r.status}`); e.status = r.status; throw e; }
+  return r.json();
+}
+
 async function latestRelease() {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 10000);
   try {
-    const r = await fetch(API, { headers: { Accept: 'application/vnd.github+json' }, credentials: 'omit', cache: 'no-store', signal: ctrl.signal });
-    if (!r.ok) throw new Error('GitHub releases ' + r.status);
-    const j = await r.json();
-    const zip = (j.assets || []).find((a) => /\.zip$/i.test(a.name))?.browser_download_url;
-    return { version: String(j.tag_name || '').replace(/^v/i, ''), title: j.name || j.tag_name, notes: j.html_url, download: zip || j.html_url, at: Date.now() };
+    let rel = null;
+    try { rel = await gh('/releases/latest', ctrl.signal); } catch (e) { if (e.status !== 404) throw e; }
+    if (rel) {
+      const zip = (rel.assets || []).find((a) => /\.zip$/i.test(a.name))?.browser_download_url;
+      return { version: String(rel.tag_name || '').replace(/^v/i, ''), title: rel.name || rel.tag_name, notes: rel.html_url, download: zip || rel.zipball_url || rel.html_url, at: Date.now() };
+    }
+    // No release published yet: the highest version tag, downloaded as GitHub's zip of that tag.
+    const tags = (await gh('/tags?per_page=30', ctrl.signal)).filter((x) => /^v?\d+(\.\d+)*$/i.test(x.name));
+    if (!tags.length) return null;
+    tags.sort((a, b) => compareVersions(b.name, a.name));
+    const tag = tags[0].name;
+    return {
+      version: tag.replace(/^v/i, ''), title: `BetterTab ${tag.replace(/^v/i, '')}`,
+      notes: `${REPO_URL}/releases/tag/${encodeURIComponent(tag)}`,
+      download: `https://codeload.github.com/${REPO}/zip/refs/tags/${encodeURIComponent(tag)}`,
+      at: Date.now(),
+    };
   } finally {
     clearTimeout(t);
   }

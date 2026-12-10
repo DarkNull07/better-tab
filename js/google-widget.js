@@ -9,6 +9,8 @@ import * as store from './store.js';
 import { note } from './quiet-errors.js';
 
 const CACHE = 'gacc:list';
+const AT = 'gacc:at';           // when the list was last read, so a new tab doesn't ask Gmail again right away
+const FRESH = 2 * 60 * 1000;    // a list younger than this is used as it is
 const MAX = 10;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
 
@@ -24,29 +26,44 @@ async function readSlot(u) {
     // <title>Gmail - Inbox for name@gmail.com</title>
     const email = ((xml.match(/<title>([^<]*)<\/title>/) || [])[1]?.match(EMAIL) || xml.match(EMAIL) || [])[0];
     if (!email) return null;
-    return { index: u, email };
+    // <fullcount>3</fullcount>: unread conversations in the inbox
+    const unread = parseInt((xml.match(/<fullcount>(\d+)<\/fullcount>/) || [])[1], 10);
+    return { index: u, email, unread: Number.isFinite(unread) ? unread : null };
+  } catch {
+    return FAILED; // offline or timed out: not the same as "nobody signed in here"
   } finally {
     clearTimeout(t);
   }
 }
+const FAILED = Symbol('failed');
 
-/** [{ index, email }] in /u/N order. Throws when Gmail can't be reached at all. */
+/** [{ index, email, unread }] in /u/N order. Throws when Gmail can't be reached at all.
+    The accounts we already know about are asked all at once; only past them, one at a time. */
 export async function fetchGoogleAccounts() {
+  const known = ((await store.get(CACHE))[CACHE] || []).length;
+  const first = await Promise.all(Array.from({ length: Math.min(MAX, known + 1) }, (_, u) => readSlot(u)));
+  if (first[0] === FAILED) throw new Error('Gmail unreachable'); // keep the saved list
   const list = [];
-  for (let u = 0; u < MAX; u++) {
-    const acc = await readSlot(u);
+  const take = (acc) => {
+    if (acc === FAILED) return false;
     // a number past the last account isn't signed in (or Gmail sends it back to /u/0)
-    if (!acc || list.some((a) => a.email.toLowerCase() === acc.email.toLowerCase())) break;
+    if (!acc || list.some((a) => a.email.toLowerCase() === acc.email.toLowerCase())) return false;
     list.push(acc);
-  }
-  await store.set({ [CACHE]: list });
+    return true;
+  };
+  let more = first.every(take);
+  for (let u = first.length; more && u < MAX; u++) more = take(await readSlot(u));
+  await store.set({ [CACHE]: list, [AT]: Date.now() });
   return list;
 }
 
-/** The last list straight away (fresh: false), or a fresh one, falling back to the last. */
+/** The last list straight away (fresh: false), or a fresh one, falling back to the last.
+    fresh: 'auto' only asks Gmail when the saved list is more than a couple of minutes old. */
 export async function loadGoogleAccounts({ fresh = true } = {}) {
-  const cached = (await store.get(CACHE))[CACHE] || [];
+  const got = await store.get([CACHE, AT]);
+  const cached = got[CACHE] || [];
   if (!fresh) return cached;
+  if (fresh === 'auto' && cached.length && Date.now() - (got[AT] || 0) < FRESH) return cached;
   try { return await fetchGoogleAccounts(); } catch (e) { note('Gmail accounts not readable right now', e); return cached; }
 }
 
@@ -79,7 +96,7 @@ export const googleWidgets = {
       const d = w.data;
       body.innerHTML = `
         <div class="gm">
-          <div class="gm-head"><span class="gm-logo">${GMAIL}</span><span class="gm-title">Gmail</span></div>
+          <div class="gm-head"><span class="gm-logo">${GMAIL}</span><span class="gm-title">Gmail</span><span class="gm-total" hidden></span></div>
           <ul class="gm-list" aria-label="Gmail accounts"></ul>
           <div class="gm-empty" hidden><p></p><a class="gm-open" target="_blank" rel="noopener" href="https://mail.google.com/mail/u/0/#inbox">Open Gmail</a></div>
         </div>`;
@@ -112,9 +129,23 @@ export const googleWidgets = {
           a.title = `Open ${svc.label} for ${acc.email}`;
           if (d.newTab) { a.target = '_blank'; a.rel = 'noopener'; }
           const [user, domain] = acc.email.split('@');
-          a.innerHTML = '<span class="gm-mail"><b></b><span></span></span>';
+          a.innerHTML = '<span class="gm-av" aria-hidden="true"></span><span class="gm-mail"><b></b><span></span></span>';
           a.querySelector('b').textContent = user;
           a.querySelector('.gm-mail span').textContent = '@' + domain;
+          // A soft initial, tinted per account, so accounts are told apart at a glance.
+          const av = a.querySelector('.gm-av');
+          av.textContent = (user[0] || '?').toUpperCase();
+          av.style.setProperty('--h', hue(acc.email));
+          if (d.showUnread !== false && (d.open || 'gmail') === 'gmail') {
+            if (acc.unread > 0) {
+              const n = document.createElement('span');
+              n.className = 'gm-unread';
+              n.textContent = acc.unread > 999 ? '999+' : String(acc.unread);
+              n.title = `${acc.unread} unread`;
+              a.append(n);
+              a.title += ` · ${acc.unread} unread`;
+            }
+          }
           // take it off this list (Settings → "Show hidden accounts" brings it back)
           const x = document.createElement('button');
           x.type = 'button';
@@ -133,22 +164,187 @@ export const googleWidgets = {
           return li;
         }));
         api.setCount('');
+        // the header shows the total unread across the accounts shown
+        const total = shown.reduce((n, a) => n + (a.unread > 0 ? a.unread : 0), 0);
+        const tot = body.querySelector('.gm-total');
+        tot.hidden = !(total > 0 && d.showUnread !== false && (d.open || 'gmail') === 'gmail');
+        tot.textContent = total > 999 ? '999+' : String(total);
+        tot.title = `${total} unread in all`;
       }
 
       // What we had straight away, then a fresh look; again when you come back to the tab and every few minutes.
-      const refresh = () => { if (body.isConnected) loadGoogleAccounts().then((l) => { if (body.isConnected) draw(l); }, note); };
+      // Several new tabs open in a row share one fresh read: 'auto' skips Gmail when the list is recent.
+      const refresh = (fresh = 'auto') => { if (body.isConnected) loadGoogleAccounts({ fresh }).then((l) => { if (body.isConnected) draw(l); }, note); };
       loadGoogleAccounts({ fresh: false }).then((l) => draw(l), note);
       refresh();
-      const every = setInterval(() => { if (!body.isConnected) clearInterval(every); else if (!document.hidden) refresh(); }, 5 * 60 * 1000);
+      growOnHover(body, d);
+      const every = setInterval(() => { if (!body.isConnected) clearInterval(every); else if (!document.hidden) refresh(true); }, 5 * 60 * 1000);
       const onVis = () => { if (!body.isConnected) document.removeEventListener('visibilitychange', onVis); else if (!document.hidden) refresh(); };
       document.addEventListener('visibilitychange', onVis);
     },
     settings: (w) => [
       { label: 'Click opens', choice: Object.entries(SERVICES).map(([id, s]) => [id, s.label]), get: () => w.data.open || 'gmail', set: (v) => { w.data.open = v; } },
       { label: 'Show the part after @', hint: 'Like @gmail.com', get: () => w.data.showDomain !== false, set: (v) => { w.data.showDomain = v; } },
+      { label: 'Unread counts', hint: 'From Gmail’s inbox feed, refreshed every few minutes', get: () => w.data.showUnread !== false, set: (v) => { w.data.showUnread = v; } },
+      { label: 'Show as', redraw: true, choice: [['hover', 'Icon · hover'], ['open', 'Always open'], ['icon', 'Icon · click']], get: () => w.data.display || 'hover', set: (v) => { w.data.display = v; } },
+      ...((w.data.display || 'hover') === 'open' ? [{ label: 'Grow on hover', hint: 'Opens up taller and a little wider to show every account', get: () => w.data.grow !== false, set: (v) => { w.data.grow = v; } }] : []),
       { label: 'Open in a new tab', get: () => !!w.data.newTab, set: (v) => { w.data.newTab = v; } },
       { note: 'Accounts show in Gmail’s order. Hover one and press × to remove it from this list (you stay signed in).' },
       { actions: [{ label: 'Show hidden accounts', disabled: () => !(w.data.hidden || []).length, run: () => { w.data.hidden = []; } }] },
     ],
   },
 };
+
+/* ---------- small helpers ---------- */
+
+function hue(str) {
+  let h = 0;
+  for (const ch of String(str).toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return h % 360;
+}
+
+/**
+ * How the card sits on the page (Settings → Show as):
+ *   hover: a small Gmail icon (with the unread total) that opens into the full card on hover
+ *   open:  always the full card; it still grows on hover to show every account (Grow on hover)
+ *   icon:  a small icon that opens on click and closes when you click elsewhere
+ *
+ * Opening grows into whichever side has room (down first, then up; right, else left), taller to
+ * show every account and a little wider so long addresses fit, clear of the top bar and the dock.
+ * Width, height and translate are CSS transitions, which pick up from wherever they are when
+ * redirected, so moving in and out quickly never jumps (interruptible, like a spring).
+ * A short intent delay keeps it from popping open as the pointer passes over it.
+ */
+const CHIP = 64;
+function growOnHover(body, d) {
+  const el = body.closest('.widget');
+  if (!el) return;
+  const list = body.querySelector('.gm-list');
+  const mode = () => d.display || 'hover';
+  const chipMode = () => mode() !== 'open';
+  let enterT = 0, leaveT = 0, open = false, mask = null, held = false;
+
+  // The full size the grid gives the card (inline sizes taken off for a moment, without animating).
+  function natural() {
+    const keep = [el.style.width, el.style.height, el.style.translate];
+    el.classList.add('gm-instant');
+    el.style.width = el.style.height = el.style.translate = '';
+    const r = el.getBoundingClientRect();
+    [el.style.width, el.style.height, el.style.translate] = keep;
+    void el.offsetWidth;
+    el.classList.remove('gm-instant');
+    return r;
+  }
+  // Resting: the icon sits in the corner of the card's spot nearest the screen edge.
+  function rest(instant = false) {
+    open = false;
+    el.classList.remove('gm-grown');
+    if (!chipMode()) {
+      if (instant) clearInline();
+      else shrinkTo(null);
+      return;
+    }
+    const r = natural();
+    const right = r.left + r.width / 2 > innerWidth / 2;
+    el.classList.add('gm-chip');
+    if (instant) el.classList.add('gm-instant');
+    el.style.width = CHIP + 'px';
+    el.style.height = CHIP + 'px';
+    el.style.translate = `${right ? r.width - CHIP : 0}px 0px`;
+    if (instant) { void el.offsetWidth; el.classList.remove('gm-instant'); }
+    restoreMask();
+  }
+  function clearInline() {
+    el.classList.remove('gm-growing', 'gm-grown', 'gm-chip');
+    el.style.width = el.style.height = el.style.translate = '';
+    restoreMask();
+  }
+  function restoreMask() { if (mask) { el.style.maskImage = el.style.webkitMaskImage = mask; mask = null; } }
+  function shrinkTo() {
+    const r = natural();
+    el.style.width = r.width + 'px';
+    el.style.height = r.height + 'px';
+    el.style.translate = '0px 0px';
+    const end = (e) => { if (e.target === el && e.propertyName === 'height') finish(); };
+    const finish = () => { el.removeEventListener('transitionend', end); if (!open) clearInline(); };
+    el.addEventListener('transitionend', end);
+    setTimeout(finish, 700); // in case no transition ran
+  }
+
+  function expand() {
+    if (open || document.body.classList.contains('dragging-widget') || el.classList.contains('dragging')) return;
+    if (mode() === 'open' && d.grow === false) return;
+    const r = natural();
+    if (!r.width) return;
+    // How much taller than the full card: enough for every row, as far as the room allows.
+    el.classList.remove('gm-chip');
+    const needH = Math.max(0, list.hidden ? 0 : list.scrollHeight - list.clientHeight);
+    // How much wider: a little always, more when an address is cut off (up to +45%).
+    let needW = 36;
+    for (const m of body.querySelectorAll('.gm-mail')) needW = Math.max(needW, m.scrollWidth - m.clientWidth + 28);
+    needW = Math.min(needW, r.width * 0.45);
+    const top = (document.querySelector('.topbar')?.getBoundingClientRect().bottom || 70) + 6;
+    const bottom = (document.getElementById('dockStack')?.getBoundingClientRect().top || innerHeight) - 12;
+    const below = Math.max(0, bottom - r.bottom), above = Math.max(0, r.top - top);
+    const addH = Math.min(needH, below + above);
+    const down = Math.min(addH, below), up = addH - down;
+    const right = Math.max(0, innerWidth - 12 - r.right), left = Math.max(0, r.left - 12);
+    const addW = Math.min(needW, right + left);
+    const goRight = Math.min(addW, right), goLeft = addW - goRight;
+    open = true;
+    // The edge-fade mask is measured for the closed size: lift it while open.
+    if (el.style.maskImage) { mask = el.style.maskImage; el.style.maskImage = el.style.webkitMaskImage = ''; }
+    if (!el.style.width) { // from the plain card: pin its size first so the change animates
+      el.style.width = r.width + 'px';
+      el.style.height = r.height + 'px';
+      void el.offsetWidth;
+    }
+    el.classList.add('gm-growing', 'gm-grown');
+    el.style.width = (r.width + addW) + 'px';
+    el.style.height = (r.height + addH) + 'px';
+    el.style.translate = `${-goLeft}px ${-up}px`;
+  }
+
+  const hoverable = matchMedia('(hover: hover)').matches;
+  el.classList.add('gm-growing');
+  rest(true);
+  // Placed by the widget layer after mounting: settle into the right corner once it's there.
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (!open && !held && el.isConnected) rest(true); }));
+  el.addEventListener('pointerenter', (e) => {
+    if (e.pointerType !== 'mouse' || mode() === 'icon' || held) return;
+    clearTimeout(leaveT);
+    enterT = setTimeout(expand, mode() === 'hover' ? 90 : 140);
+  });
+  el.addEventListener('pointerleave', () => {
+    clearTimeout(enterT);
+    if (mode() === 'icon' || held) return;
+    leaveT = setTimeout(() => rest(), 180);
+  });
+  // Icon (or a touch screen): click the icon to open, click anywhere else to close.
+  el.addEventListener('click', (e) => {
+    if (!el.classList.contains('gm-chip') || (hoverable && mode() === 'hover')) return;
+    e.preventDefault();
+    expand();
+    const away = (ev) => { if (!el.contains(ev.target)) { removeEventListener('pointerdown', away, true); rest(); } };
+    setTimeout(() => addEventListener('pointerdown', away, true), 0);
+  });
+  // Picking the card up to move it: back to its real size first, so it's measured and dropped
+  // in the right place; it goes back to resting once it's put down.
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('a, button')) return;
+    clearTimeout(enterT);
+    held = true;
+    open = false;
+    el.classList.add('gm-instant');
+    clearInline();
+    void el.offsetWidth;
+    el.classList.remove('gm-instant');
+    const up = () => {
+      removeEventListener('pointerup', up);
+      setTimeout(() => { held = false; if (el.isConnected && !el.matches(':hover')) rest(true); }, 450);
+    };
+    addEventListener('pointerup', up);
+  });
+  const onResize = () => { if (!el.isConnected) return removeEventListener('resize', onResize); if (!held) rest(true); };
+  addEventListener('resize', onResize);
+}

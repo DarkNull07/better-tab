@@ -264,7 +264,7 @@ export const extraWidgets = {
       const timer = setInterval(() => {
         if (!body.isConnected) { ring.remove(); return clearInterval(timer); }
         if (run.running && left() <= 0) finish();
-        else paint();
+        else if (run.running && !document.hidden) paint(); // a paused timer doesn't change: no redraw
       }, 250);
       paint();
     },

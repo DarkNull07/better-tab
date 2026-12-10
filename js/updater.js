@@ -130,7 +130,7 @@ export async function writeFiles(dir, files, onProgress) {
  */
 export async function installUpdate(rel, onStep = () => {}, { beforePick } = {}) {
   if (!canUpdateInPlace()) throw new Error('This browser can’t update BetterTab in place. Use Download instead.');
-  if (!/\.zip(\?|$)/i.test(rel.download || '')) throw new Error('This release has no zip to install. Use Download instead.');
+  if (!/\.zip(\?|$)|codeload\.github\.com\/.+\/zip\//i.test(rel.download || '')) throw new Error('This release has no zip to install. Use Download instead.');
   onStep('Choose your BetterTab folder…', null);
   const dir = await folderToUpdate(beforePick);
   onStep('Downloading…', 0);

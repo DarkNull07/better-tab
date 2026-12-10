@@ -20,6 +20,7 @@ import * as P from './pinterest.js';
 import { extraWidgets } from './widgets-more.js';
 import { teamWidgets } from './team-widgets.js';
 import { googleWidgets } from './google-widget.js';
+import { todoistWidgets } from './todoist-widget.js';
 import { fmtTime, use24 } from './timefmt.js';
 import { tidyHints } from './settings-ui.js';
 
@@ -394,7 +395,7 @@ export const WIDGET_TYPES = {
       }
 
       draw();
-      const timer = setInterval(() => { if (!body.isConnected) clearInterval(timer); else tick(); }, d.seconds ? 1000 : 10000);
+      const timer = setInterval(() => { if (!body.isConnected) clearInterval(timer); else if (!document.hidden) tick(); }, d.seconds ? 1000 : 10000);
     },
     chips: (w) => {
       const d = migrateClock(w.data);
@@ -646,7 +647,7 @@ export const WIDGET_TYPES = {
 /* ---------- Pinterest ---------- */
 const pinMemo = new Map(); // widget id -> last pins, so a settings change redraws instantly
 
-Object.assign(WIDGET_TYPES, extraWidgets, teamWidgets, googleWidgets);
+Object.assign(WIDGET_TYPES, extraWidgets, teamWidgets, googleWidgets, todoistWidgets);
 
 WIDGET_TYPES.pinterest = {
   name: 'Pinterest',
@@ -734,7 +735,7 @@ WIDGET_TYPES.pinterest = {
     // Slideshow: next pin every 8 seconds, paused while the pointer is on it.
     const tick = setInterval(() => {
       if (!body.isConnected) return clearInterval(tick);
-      if (d.layout === 'slides' && pins.length > 1 && !body.matches(':hover')) { slide = (slide + 1) % pins.length; draw(); }
+      if (d.layout === 'slides' && pins.length > 1 && !document.hidden && !body.matches(':hover')) { slide = (slide + 1) % pins.length; draw(); }
     }, 8000);
   },
   chips: (w) => [
@@ -2107,6 +2108,29 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     el?.querySelector('input')?.focus();
   }
 
+  // Put a new widget into another mode's layout (top right, first free spot) without switching to it.
+  // Returns false when that mode already has one or has no room.
+  function addToMode(type, modeId) {
+    const list = modes?.listOf(modeId);
+    if (!list || list.some((x) => x.type === type)) return false;
+    if (list === getList()) { add(type); return true; }
+    const spec = WIDGET_TYPES[type];
+    const w = { id: 'w_' + uid(), type, dock: 'free', sz: 2, data: spec.create() };
+    if (spec.size) w.size = spec.size;
+    if (spec.hideName) w.showName = false;
+    applySize(w);
+    if (usedCells(list) + cellCount(w) > capacity()) return false;
+    const g = grid();
+    const [cw, ch] = cellsOf(w);
+    const p = nearestSpot(g, takenBy(list), Math.max(0, g.across - cw), 0, cw, ch);
+    if (!p) return false;
+    const at = cellPx(g, p);
+    w.gx = p.x; w.gy = p.y; w.x = at.x / innerWidth; w.y = at.y / innerHeight;
+    list.push(w);
+    save();
+    return true;
+  }
+
   // Would every widget still fit if the widget area ended at `bottom` (px from the top)?
   // Used before turning on Keep watching, which takes room from the bottom of the area.
   function fitsAbove(bottom) {
@@ -2120,6 +2144,6 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     return list.every((w) => w.gx == null || w.gy + cellsOf(w)[1] <= Math.max(2, rows));
   }
 
-  return { render, add, fitsAbove, reset: () => { for (const el of mounted.values()) el.remove(); mounted.clear(); render(); } };
+  return { render, add, addToMode, fitsAbove, reset: () => { for (const el of mounted.values()) el.remove(); mounted.clear(); render(); } };
 }
 

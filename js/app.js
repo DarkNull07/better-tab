@@ -13,7 +13,7 @@ import { flip, exit, measure, play, reducedMotion } from './motion.js';
 import { openNotes, NOTES_ICON } from './notes.js';
 import { setClock24 } from './timefmt.js';
 import { loadGoogleAccounts } from './google-widget.js';
-import { checkForUpdate, dismissUpdate, currentVersion, REPO } from './updates.js';
+import { checkForUpdate, dismissUpdate, currentVersion, REPO, REPO_URL } from './updates.js';
 import { canUpdateInPlace, installUpdate, forgetFolder, folderName, JUST_UPDATED } from './updater.js';
 import { pictureColors, clockFillFor, swatchBg, BASE_SWATCHES } from './palette.js';
 
@@ -57,6 +57,9 @@ const DEFAULT_SETTINGS = {
   clockCustom: '#ffb36b',  // the colour picker's choice
   wallBlur: 0,             // 0–20: how much the wallpaper is blurred
   clockFade: 0,            // 0–100: how much the clock fades out toward its bottom
+  lite: false,             // Reduce transparency: solid panels, no background blur (light on the GPU)
+  greetOn: false,          // "Good evening, …" above the date
+  greetName: '',           // the name in the greeting
 };
 
 // Services that can show a "Keep watching" card. To add one: a content-script
@@ -105,7 +108,7 @@ function loadClock(st = state) {
 }
 
 // Settings that always stay the same in both modes, even with separate setups.
-const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck'];
+const SHARED_KEYS = ['searchEngine', 'searchApps', 'searchNewTab', 'searchRemember', 'searchAnywhere', 'searchHints', 'modesOn', 'splitModes', 'showAdvanced', 'brandfetchId', 'weatherLoc', 'builtinClockTop', 'updateCheck', 'lite', 'greetOn', 'greetName'];
 
 /**
  * Bring stored state up to date and line it up with the active mode:
@@ -196,7 +199,8 @@ function setSplitModes(on) {
 
 /** Re-apply everything that depends on settings (after a mode swap or sync). */
 function applyAllSettings() {
-  lastMinute = '';
+  redrawClock();
+  applyLook();
   applyWidgetsShown();
   applyTypeStyle();
   applyNight();
@@ -210,6 +214,7 @@ function applyTypeStyle() {
   root.setProperty('--clock-scale', st.clockScale / 100);
   root.setProperty('--clock-weight', st.clockWeight);
   root.setProperty('--wall-blur', st.wallBlur || 0);
+  document.body.classList.toggle('wall-blurred', (st.wallBlur || 0) > 0);
   setClock24(st.clock24); // widgets, weather and Notes follow the clock's 12/24-hour choice
   root.setProperty('--bar-scale', st.barScale / 100);
   document.body.classList.toggle('clock-mini', !!st.clockMini);
@@ -319,6 +324,9 @@ function showIcon(id, src) {
 const dateEl = $('#dateText');
 const clockEl = $('#clock');
 let lastMinute = '';
+let tickTimer = 0;
+// Draws only when the minute changes, then sleeps until the next minute starts (it used to wake
+// every second). A forced redraw (lastMinute = '') is picked up by redrawClock().
 function tick() {
   const now = new Date();
   setClock24(state.settings.clock24); // every time on the page follows the clock's 12/24-hour choice
@@ -332,10 +340,15 @@ function tick() {
     clockEl.textContent = `${hh}:${m}`;
     dateEl.textContent = now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
     document.title = 'New Tab';
+    if (state.settings.greetOn) applyLook(); // the greeting follows the time of day
     if (typeof fitTopbar === 'function') requestAnimationFrame(fitTopbar);
   }
-  setTimeout(tick, 1000 - now.getMilliseconds() + 5);
+  clearTimeout(tickTimer);
+  tickTimer = setTimeout(tick, 60000 - now.getSeconds() * 1000 - now.getMilliseconds() + 15);
 }
+const redrawClock = () => { lastMinute = ''; if (state) tick(); };
+// Back from sleep or another tab: timers may have been paused, so look at the clock right away.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state) tick(); });
 
 /* ============================ top bar ============================ */
 
@@ -489,7 +502,7 @@ async function switchMode(id) {
   dockStack.classList.add('mode-out');
   widgetLayer.classList.add('mode-out');
   await wait(220);
-  lastMinute = '';
+  redrawClock();
   applyTypeStyle();
   if (state.settings.splitModes) applyAllSettings();
   applySearchOn();
@@ -524,6 +537,22 @@ $('#widgetsBtn').addEventListener('click', () => {
   applyWidgetsShown();
   save();
 });
+
+/* ---------- Look & feel ---------- */
+function greeting(h = new Date().getHours()) {
+  return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : h < 22 ? 'Good evening' : 'Good night';
+}
+function applyLook() {
+  const st = state.settings;
+  document.body.classList.toggle('lite', !!st.lite);
+  const g = $('#greet');
+  if (!g) return;
+  g.hidden = !st.greetOn;
+  if (st.greetOn) {
+    const name = (st.greetName || '').trim();
+    g.textContent = name ? `${greeting()}, ${name}` : greeting();
+  }
+}
 
 function applyNight() {
   document.body.classList.toggle('night', !!state.settings.night);
@@ -697,6 +726,12 @@ async function fetchIconFor(app, { skipBrandfetch = false } = {}) {
   if (bf) app.bfTriedAt = Date.now();
   try {
     const res = await resolveIcon(app.url, { brandfetchId: bf, skipBrandfetch: skipBrandfetch || recentMiss, name: app.name });
+    // Offline or the site was down: a letter tile never replaces a real icon we already have.
+    if (res.source === 'letter' && app.icon && app.icon.source !== 'letter') {
+      app.icon = { ...app.icon, at: Date.now(), pv: ICON_PIPELINE };
+      save();
+      return;
+    }
     await applyIcon(app, res);
   } catch (err) {
     note('icon lookup failed for', app.url, err); // it keeps its current icon
@@ -1402,6 +1437,7 @@ $('#addBtn').addEventListener('click', () => openAddSheet());
 
 const sdlg = $('#settingsDialog');
 const ICON = {
+  look: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l1.9 4.6 4.6 1.9-4.6 1.9L12 16.5l-1.9-4.6L5.5 10l4.6-1.9z"/><path d="M18.5 15.5l.8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8z"/></svg>',
   widgets: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/></svg>',
   wallpaper: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18l6-8 4 5 2.5-3L21 18z"/><circle cx="16.5" cy="7" r="1.6"/></svg>',
   clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg>',
@@ -1471,7 +1507,7 @@ const SETTINGS = [
       {
         type: 'toggle', key: 'clock24', label: '24-hour time',
         hint: () => (state.settings.clock24 ? 'Like 15:45, here and in widgets and weather' : 'Off: 12-hour, like 3:45 pm, everywhere'),
-        onChange: (v) => { setClock24(v); lastMinute = ''; widgets.reset(); },
+        onChange: (v) => { setClock24(v); redrawClock(); widgets.reset(); },
       },
       {
         type: 'toggle', label: 'Show date', advanced: true, hint: 'The day and date above the time',
@@ -1687,6 +1723,25 @@ const SETTINGS = [
     ],
   },
   {
+    id: 'look',
+    title: 'Look & feel',
+    icon: ICON.look,
+    summary: () => [state.settings.lite ? 'Solid panels' : 'Frosted glass', state.settings.greetOn ? 'Greeting on' : ''].filter(Boolean).join(' · '),
+    items: [
+      {
+        type: 'toggle', key: 'lite', label: 'Reduce transparency',
+        hint: 'Solid panels instead of frosted glass. Much lighter on the graphics card: good on battery or an older computer.',
+        onChange: () => applyLook(),
+      },
+      {
+        type: 'toggle', key: 'greetOn', label: 'Greeting',
+        hint: 'Good morning, afternoon or evening, above the date',
+        onChange: () => applyLook(),
+      },
+      { type: 'text', key: 'greetName', label: 'Your name', placeholder: 'DarkNull', when: () => !!state.settings.greetOn, onChange: () => applyLook() },
+    ],
+  },
+  {
     id: 'about',
     title: 'About',
     icon: ICON.about,
@@ -1709,7 +1764,14 @@ const SETTINGS = [
             } catch { updateHint = 'Couldn’t reach GitHub. Try again later.'; }
             settingsUI.refresh();
           } },
-          { label: 'Releases', onClick: () => window.open(`https://github.com/${REPO}/releases`, '_blank', 'noopener') },
+          { label: 'Releases', onClick: () => window.open(`${REPO_URL}/releases`, '_blank', 'noopener') },
+        ],
+      },
+      {
+        type: 'buttons', label: 'BetterTab by DarkNull', hint: `Open source at github.com/${REPO}`,
+        buttons: [
+          { label: 'GitHub', onClick: () => window.open(REPO_URL, '_blank', 'noopener') },
+          { label: 'Report a problem', onClick: () => window.open(`${REPO_URL}/issues/new`, '_blank', 'noopener') },
         ],
       },
       {
@@ -1750,14 +1812,14 @@ async function resetClock() {
   st.clockFade = BUILTINS[id]?.clockFade ?? currentWallRec?.clockFade ?? 0;
   if (p.wallClocks?.[id]) delete p.wallClocks[id].top;
   stashClock();
-  setClock24(st.clock24); lastMinute = '';
+  setClock24(st.clock24); redrawClock();
   applyTypeStyle(); applyClockTop();
   save(); widgets.reset(); settingsUI.refresh();
 }
 
 async function exportBackup() {
   const all = await store.getAll();
-  for (const k of Object.keys(all)) if (/^(pinterest|gitlab|jira|gacc|upd):/.test(k) || k === POP_KEY) delete all[k]; // sign-in and caches stay on this computer
+  for (const k of Object.keys(all)) if (/^(pinterest|gitlab|jira|todoist|gacc|upd):/.test(k) || k === POP_KEY) delete all[k]; // sign-in and caches stay on this computer
   // The Events widget's calendar link is a secret address (anyone with it can read the calendar):
   // it stays on this computer too. After a restore, the widget asks to connect again.
   for (const p of all.state?.profiles || []) {
@@ -1932,7 +1994,9 @@ function applyClockTop(v = currentClockTop()) {
   root.setProperty('--wall-h', dh + 'px');
 }
 addEventListener('resize', () => applyClockTop());
-const wallBg = $('#wallBg'), wallFg = $('#wallFg');
+const wallBg = $('#wallBg'), wallFg = $('#wallFg'), scene = $('#scene');
+// First paint: the whole scene (picture, clock, mountains) fades in together.
+const revealScene = () => scene.classList.remove('scene-hold');
 let shownWall = null;
 let wallUrls = [];
 
@@ -2051,6 +2115,7 @@ let clockShown = false;
 function showClockFirst() {
   if (clockShown) return;
   clockShown = true;
+  revealScene(); // (no-op when the wallpaper already showed it)
   const time = $('.time');
   const fonts = document.fonts?.ready || Promise.resolve();
   Promise.race([fonts, wait(600)]).then(() => {
@@ -2075,7 +2140,7 @@ function replayClockEntrance() {
   }
   loadClock();
   tuneUnsavedWallClock();
-  lastMinute = '';
+  redrawClock();
   readWallBrightness();
   readWallPalette();
   applyTypeStyle();
@@ -2111,15 +2176,22 @@ async function applyWallpaper(onShow, { rise = false } = {}) {
   if (id === shownWall) { urls.forEach(URL.revokeObjectURL); applyClockTop(); onShow?.(); return; }
   const first = shownWall === null;
   shownWall = id;
-  // A copy of the old picture stays on top while the new one loads underneath, then fades away.
-  const ghosts = first ? [] : [wallBg, wallFg].filter((el) => !el.classList.contains('none')).map((el) => {
-    const g = el.cloneNode();
-    g.removeAttribute('id');
-    el.after(g);
-    return g;
-  });
-  await Promise.all(ghosts.map((g) => g.decode().catch(() => {})));
-  wallFg.classList.remove('ready');
+  // A copy of the old picture (background and cut-out together) stays on top while the new one
+  // loads underneath, then fades away as one piece. The new picture is fully there underneath,
+  // so the clock rising behind its mountains is always hidden by them.
+  let ghost = null;
+  if (!first) {
+    ghost = document.createElement('div');
+    ghost.className = 'scene-ghost';
+    for (const el of [wallBg, wallFg]) {
+      if (el.classList.contains('none') || !el.src) continue;
+      const g = el.cloneNode();
+      g.removeAttribute('id');
+      ghost.append(g);
+    }
+    scene.after(ghost);
+    await Promise.all([...ghost.children].map((g) => g.decode().catch(() => {})));
+  }
   const fgSrc = pick.fg || (pick.mask ? pick.bg : null);
   wallFg.style.webkitMaskImage = wallFg.style.maskImage = pick.mask ? `url("${pick.mask}")` : '';
   await Promise.all([
@@ -2127,6 +2199,8 @@ async function applyWallpaper(onShow, { rise = false } = {}) {
     fgSrc ? loadImg(wallFg, fgSrc) : Promise.resolve(),
   ]);
   wallFg.classList.toggle('none', !fgSrc);
+  // Decoded before it's shown, so the fade never starts on a half-drawn picture.
+  await Promise.all([wallBg.decode().catch(() => {}), fgSrc ? wallFg.decode().catch(() => {}) : null]);
   if (!rise) {
     readWallBrightness();
     readWallPalette();
@@ -2141,11 +2215,11 @@ async function applyWallpaper(onShow, { rise = false } = {}) {
       save();
       onShow?.();
     }
-    wallBg.classList.add('ready'); wallFg.classList.add('ready');
-    ghosts.forEach((g) => g.classList.remove('ready'));
+    revealScene();
+    ghost?.classList.add('out');
   });
   await wait(first ? 0 : 1100);
-  ghosts.forEach((g) => g.remove());
+  ghost?.remove();
   wallUrls.forEach(URL.revokeObjectURL);
   wallUrls = urls;
 }
@@ -2698,17 +2772,25 @@ const widgets = createWidgetLayer({
 // Look again when you come back to the tab (e.g. after opening Gmail).
 document.addEventListener('visibilitychange', () => { if (!document.hidden && state) addGoogleFolder(); });
 // The first time Gmail accounts are found on this browser, a "Gmail accounts" widget is added
-// for them (once; remove it and it stays gone, and it's always in + → Widgets).
+// to every mode, Work included (once; remove it and it stays gone, and it's always in + → Widgets).
 async function addGoogleFolder() {
-  if (state.gaccAdded) return;
-  const list = await loadGoogleAccounts().catch(() => []);
+  if (state.gaccAdded && state.gaccWork) return;
+  const list = await loadGoogleAccounts({ fresh: 'auto' }).catch(() => []);
   if (!list.length) return; // not signed in to Gmail yet: try again later
+  const has = (p) => (p.widgets || []).some((w) => w.type === 'gaccounts');
+  const modesWith = state.profiles.filter(has);
+  // Older versions put it only in the mode you were in. Bring it to the others once, as long as
+  // it's still somewhere (someone who removed it everywhere doesn't get it back).
+  const firstTime = !state.gaccAdded;
   state.gaccAdded = true;
+  state.gaccWork = true;
   save();
-  if (!state.profiles.some((p) => (p.widgets || []).some((w) => w.type === 'gaccounts'))) {
-    if (state.settings.widgetsShown === false) { state.settings.widgetsShown = true; applyWidgetsShown(); }
-    widgets.add('gaccounts');
-  }
+  if (!firstTime && !modesWith.length) return;
+  const targets = modesOn() ? state.profiles.filter((p) => !has(p)) : (has(profile()) ? [] : [profile()]);
+  if (!targets.length) return;
+  if (state.settings.widgetsShown === false) { state.settings.widgetsShown = true; applyWidgetsShown(); }
+  for (const p of targets) widgets.addToMode('gaccounts', p.id);
+  widgets.render();
 }
 
 /* ---------- "A new version is out" (js/updates.js) ---------- */
@@ -2817,6 +2899,7 @@ async function boot() {
   initSettings();
   applyWallpaper();
   applyNight();
+  applyLook();
   applyWidgetsShown();
   applySearchOn(); searchUI.refresh();
   tick();
@@ -2857,6 +2940,7 @@ async function boot() {
     document.body.dataset.mode = state.activeProfile;
     iconCache.clear();
     applyNight();
+    applyLook();
     applyWidgetsShown();
     applySearchOn();
     searchUI.refresh();

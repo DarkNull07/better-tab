@@ -5,7 +5,7 @@
 <p align="center"><b>A new tab that feels like a quiet place, not another to-do list.</b></p>
 
 <p align="center">
-  <a href="https://github.com/rahul-codes-insta/better-tab/releases/latest"><img src="https://img.shields.io/github/v/release/rahul-codes-insta/better-tab?label=release&color=7a86ff" alt="Latest release"></a>
+  <a href="https://github.com/DarkNull07/better-tab/releases/latest"><img src="https://img.shields.io/github/v/release/DarkNull07/better-tab?label=release&color=7a86ff" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white" alt="Chrome Manifest V3">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/PRs-welcome-ff7aa8" alt="Pull requests welcome">
@@ -14,7 +14,7 @@
 <p align="center"><img src="assets/screenshot.jpg" width="820" alt="BetterTab: a large clock sitting behind rolling hills at dusk, with a search bar and a small dock of apps below"></p>
 
 <p align="center">
-  <a href="https://github.com/rahul-codes-insta/better-tab/releases/latest/download/BetterTab.zip"><img src="https://img.shields.io/badge/Download-BetterTab-7a86ff?style=for-the-badge&logo=googlechrome&logoColor=white" height="44" alt="Download BetterTab"></a>
+  <a href="https://github.com/DarkNull07/better-tab/releases/latest/download/BetterTab.zip"><img src="https://img.shields.io/badge/Download-BetterTab-7a86ff?style=for-the-badge&logo=googlechrome&logoColor=white" height="44" alt="Download BetterTab"></a>
 </p>
 
 <p align="center"><b>Set up in about a minute:</b></p>
@@ -64,13 +64,19 @@ A few ideas guide every decision:
 - One search box for your apps and the web, with Google, Claude, ChatGPT, Perplexity and more
 - Start typing anywhere on the page to search
 
+**Look & feel**
+- Reduce transparency: solid panels instead of frosted glass, much lighter on the GPU (follows the system setting too)
+- A greeting above the date ("Good evening, DarkNull")
+- Respects Reduce motion, Reduce transparency and Increase contrast
+
 **Modes**
 - Chill and Work (and more), each with its own apps, wallpaper and clock
 - Optional fully separate setups per mode
 
 **Widgets**
 - To-do, Notes, Sticky note, Pomodoro, World clock, Weather, Calendar, Events, App folder
-- Gmail accounts: every Gmail account signed in on your browser, one click to each inbox
+- Gmail accounts: every Gmail account signed in on your browser, one click to each inbox, with unread counts. It rests as a small Gmail icon and opens on hover (or stays open, or opens on click), in every mode, Work included
+- Todoist: today's tasks (or the next 7 days, Inbox, any filter), tick to complete with undo, and quick add with Todoist's shorthand (`Call mum tomorrow 6pm p1 #Home`)
 - App folders that grow with your apps, or stay a compact square with the rest one click away
 - GitHub contributions, GitLab, Jira and Pinterest
 - Snap to a grid or move freely; several sizes; each has its own small settings menu
@@ -86,7 +92,7 @@ A few ideas guide every decision:
 
 BetterTab isn't on the Chrome Web Store yet, so you load it yourself. It takes about a minute.
 
-1. **Download it.** Click **[Download BetterTab](https://github.com/rahul-codes-insta/better-tab/releases/latest/download/BetterTab.zip)**, or get `BetterTab.zip` from the [latest release](https://github.com/rahul-codes-insta/better-tab/releases/latest).
+1. **Download it.** Click **[Download BetterTab](https://github.com/DarkNull07/better-tab/releases/latest/download/BetterTab.zip)**, or get `BetterTab.zip` from the [latest release](https://github.com/DarkNull07/better-tab/releases/latest).
 2. **Unzip it** somewhere it can stay, for example your Documents folder. You get a folder called `BetterTab`. Chrome loads the extension from this folder, so don't delete or move it afterwards.
 3. **Open the extensions page.** Type `chrome://extensions` in the address bar and press Enter.
 4. **Turn on Developer mode** with the switch in the top-right corner.
@@ -143,8 +149,9 @@ BetterTab has no backend. It doesn't collect analytics, doesn't use cookies and 
 - **Settings, apps, notes, widgets and wallpapers** are stored in your browser (`chrome.storage` and IndexedDB).
 - **Keep watching** reads only the title, episode, poster and progress from the video player on Prime Video, Netflix and JioHotstar, and saves them on this computer. Turning it off deletes what was saved.
 - **Gmail accounts** reads Gmail's own inbox feed (`mail.google.com/mail/u/0/feed/atom`, `/u/1`, …) with your browser's existing Gmail sign-in, to learn which email is at each number. Nothing else is used, and the list is kept on this computer and left out of backups.
-- **Update check:** once a day BetterTab asks GitHub (`api.github.com`) for the latest release, to tell you when a new version is out. It sends nothing about you, and you can turn it off in **Settings → About**.
-- **Network requests** are made only for what you use: app icons (from the sites themselves, the App Store, or Brandfetch if you add a key), weather from [Open-Meteo](https://open-meteo.com/), the depth model from Hugging Face when you choose to download it, and the services you connect in widgets (Google Calendar, GitHub, GitLab, Jira, Pinterest). Tokens for those stay on this computer and are left out of backups.
+- **Update check:** once a day BetterTab asks GitHub (`api.github.com`, repository `DarkNull07/better-tab`) for the latest release, to tell you when a new version is out. It sends nothing about you, and you can turn it off in **Settings → About**.
+- **Todoist** uses your personal API token, sent only to `api.todoist.com`. It stays on this computer and is left out of backups.
+- **Network requests** are made only for what you use: app icons (from the sites themselves, Google's and DuckDuckGo's favicon services, the App Store, or Brandfetch if you add a key), weather from [Open-Meteo](https://open-meteo.com/), the depth model from Hugging Face when you choose to download it, and the services you connect in widgets (Google Calendar, GitHub, GitLab, Jira, Pinterest). Tokens for those stay on this computer and are left out of backups.
 
 ### Why it asks for these permissions
 
@@ -168,6 +175,8 @@ better-tab/
 │   ├── app.js           Boot, settings, dock, wallpapers, clock, modes
 │   ├── widgets*.js      The widget layer and every widget type
 │   ├── notes.js         The Notes app
+│   ├── google-widget.js Gmail accounts widget
+│   ├── todoist-widget.js Todoist widget
 │   ├── search.js        Search bar and engines
 │   ├── engine.js        3D Wallpaper Engine (depth model + cut-out)
 │   ├── palette.js       Clock colours picked from a picture
@@ -178,6 +187,17 @@ better-tab/
 ```
 
 There's no build step. Edit a file, press **↻ reload** on the extension card, and open a new tab.
+
+## Releasing a new version
+
+1. Bump `"version"` in `manifest.json` (for example `1.2.0`) and commit.
+2. Tag it and push the tag:
+   ```bash
+   git tag v1.2.0 && git push origin v1.2.0
+   ```
+3. The **Release** workflow (`.github/workflows/release.yml`) checks the tag matches the manifest, builds `BetterTab.zip` and publishes the GitHub release.
+
+Within a day every installed copy shows the update notice; **Settings → About → Check now** finds it right away, and **Update now** installs it in place.
 
 ## Contributing
 
@@ -196,7 +216,7 @@ A few things that keep the project feeling like itself:
 - **Keep it light.** Plain JavaScript modules, no frameworks, no build tools.
 - **Respect reduced motion.** Animations should be skipped when the system asks for less motion.
 
-Not sure where to start? Open an [issue](https://github.com/rahul-codes-insta/better-tab/issues) to report a bug, suggest a feature, or ask a question.
+Not sure where to start? Open an [issue](https://github.com/DarkNull07/better-tab/issues) to report a bug, suggest a feature, or ask a question.
 
 ## Roadmap
 
@@ -205,7 +225,7 @@ Not sure where to start? Open an [issue](https://github.com/rahul-codes-insta/be
 - Firefox support
 - Sync settings across your computers (optional)
 
-Have an idea? [Open an issue](https://github.com/rahul-codes-insta/better-tab/issues/new).
+Have an idea? [Open an issue](https://github.com/DarkNull07/better-tab/issues/new).
 
 ## Acknowledgements
 
@@ -218,4 +238,4 @@ Have an idea? [Open an issue](https://github.com/rahul-codes-insta/better-tab/is
 
 BetterTab is released under the [MIT License](LICENSE). You're free to use, change and share it.
 
-<p align="center">Made with care by <a href="https://github.com/rahul-codes-insta">Rahul</a>. If BetterTab makes your new tab a little nicer, a ⭐ on GitHub means a lot.</p>
+<p align="center">Made with care by <a href="https://github.com/DarkNull07">DarkNull</a>. If BetterTab makes your new tab a little nicer, a ⭐ on GitHub means a lot.</p>

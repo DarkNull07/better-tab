@@ -1,0 +1,43 @@
+# Push a tag like v1.2.0 and this publishes the GitHub release that BetterTab's update check
+# (js/updates.js) and "Update now" (js/updater.js) read: a BetterTab.zip with the extension in a
+# BetterTab/ folder. The tag must match "version" in manifest.json.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches manifest.json
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          ver="$(jq -r .version manifest.json)"
+          if [ "$tag" != "$ver" ]; then
+            echo "::error::Tag v$tag doesn't match manifest.json version $ver"
+            exit 1
+          fi
+          echo "VERSION=$ver" >> "$GITHUB_ENV"
+
+      - name: Build BetterTab.zip
+        run: |
+          mkdir -p build/BetterTab
+          rsync -a --exclude .git --exclude .github --exclude build --exclude '*.zip' --exclude .DS_Store ./ build/BetterTab/
+          (cd build && zip -qr ../BetterTab.zip BetterTab)
+          unzip -l BetterTab.zip | tail -1
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" BetterTab.zip \
+            --title "BetterTab $VERSION" \
+            --generate-notes \
+            --latest

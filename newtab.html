@@ -8,11 +8,15 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <!-- Wallpaper, clock, then the mountain cut-out on top so the clock sits behind the peaks -->
-  <img class="wall" id="wallBg" alt="" draggable="false">
+  <!-- Wallpaper, clock, then the mountain cut-out on top so the clock sits behind the peaks.
+       The three fade in together as one picture (.scene), so the clock can never show through
+       a half-faded mountain on the way in. -->
+  <div class="scene scene-hold" id="scene">
+  <img class="wall" id="wallBg" alt="" draggable="false" decoding="async">
   <div class="sky-shade"></div>
 
   <section class="time clock-hold" aria-live="off"><!-- held until placed: see showClockFirst in app.js -->
+    <div class="greet" id="greet" hidden></div>
     <div class="date" id="date">
       <span id="dateText"></span>
       <span class="weather" id="weather" hidden>
@@ -24,7 +28,8 @@
     <div class="clock" id="clock"></div>
   </section>
 
-  <img class="wall wall-fg" id="wallFg" alt="" draggable="false">
+  <img class="wall wall-fg" id="wallFg" alt="" draggable="false" decoding="async">
+  </div>
   <div class="night-shade"></div>
 
   <!-- Floating widgets (above the wallpaper, below the bar and settings) -->
