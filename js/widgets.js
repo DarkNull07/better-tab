@@ -32,9 +32,9 @@ const nameShown = (w) => {
   return t?.ownName ? !!w.showName : !!t?.showName;
 };
 
-export const WIDGET_SIZES = [['2x2', '2×2'], ['2x4', '2×4'], ['3x4', '3×4'], ['4x2', '4×2'], ['4x4', '4×4']];
+export const WIDGET_SIZES = [['2x2', '2×2'], ['2x4', '2×4'], ['3x4', '3×4'], ['4x2', '4×2'], ['4x3', '4×3'], ['4x4', '4×4']];
 const LEGACY_SIZE = { s: '2x2', m: '4x2', l: '4x4', xl: '4x4', '6x4': '4x4' }; // 6×4 is gone: 4×4 is the largest
-const CELLS = { '1x1': [1, 1], '2x2': [2, 2], '2x4': [2, 4], '3x4': [3, 4], '4x2': [4, 2], '4x4': [4, 4], '6x4': [6, 4] }; // [across, down]
+const CELLS = { '1x1': [1, 1], '2x2': [2, 2], '2x4': [2, 4], '3x4': [3, 4], '4x2': [4, 2], '4x3': [4, 3], '4x4': [4, 4], '6x4': [6, 4] }; // [across, down]
 // Laptop screens (MacBook Air 13", MacBook Pro 14", most 13–14" laptops: under 1600 points wide)
 // get a fixed 14 columns, so widgets aren't squeezed. Wider screens fit as many as before.
 const LAPTOP_W = 1600;
@@ -97,7 +97,7 @@ export const WIDGET_TYPES = {
     description: 'A checklist. Add it again for another list.',
     icon: ICONS.todo,
     size: '2x2', // new ones start small
-    sizes: ['2x2', '2x4', '3x4', '4x2', '4x4'],
+    sizes: ['2x2', '2x4', '3x4', '4x2', '4x3', '4x4'],
     theme: {}, // its own look ("Default"): white
     create: () => ({ items: [], title: 'To-do' }),
     mount(body, w, api) {
@@ -324,7 +324,7 @@ export const WIDGET_TYPES = {
     hideName: true, // the cities say what it is
     theme: {}, // its own look ("Default"): white card, dark type, a red "now" marker
     size: '2x2', // new ones start small
-    sizes: ['2x2', '2x4', '3x4', '4x2', '4x4'],
+    sizes: ['2x2', '2x4', '3x4', '4x2', '4x3', '4x4'],
     create: () => ({ clocks: [{ tz: 'America/New_York' }] }),
     mount(body, w, api) {
       const d = migrateClock(w.data);
@@ -470,7 +470,7 @@ export const WIDGET_TYPES = {
     description: 'Shortcuts to your apps, grouped in a folder. They stay on the bar too.',
     icon: ICONS.folder,
     size: '2x2',
-    sizes: ['2x2', '2x4', '3x4', '4x2', '4x4'],
+    sizes: ['2x2', '2x4', '3x4', '4x2', '4x3', '4x4'],
     dynamicSize: true,
     hideName: true, // the icons say what it is
     create: () => ({ ids: [] }),
@@ -716,7 +716,7 @@ WIDGET_TYPES.pinterest = {
     function draw() {
       if (!pins.length) return;
       const layout = d.layout || 'grid';
-      const room = w.size === '2x2' ? 1 : w.size === '2x4' ? 2 : w.size === '4x2' ? 3 : w.size === '6x4' ? 10 : 6;
+      const room = w.size === '2x2' ? 1 : w.size === '2x4' ? 2 : w.size === '4x2' || w.size === '4x3' ? 3 : w.size === '6x4' ? 10 : 6;
       const cols = w.size === '2x2' || w.size === '2x4' ? 1 : w.size === '6x4' ? 5 : 3;
       const shown = layout === 'grid' ? pins.slice(0, room) : [pins[slide % pins.length]];
       box.innerHTML = '';
@@ -1344,14 +1344,14 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   }
   const cellPx = (g, p) => ({ x: g.left + p.x * g.pitch, y: g.top + p.y * g.pitchY });
   // App folder: how many apps fit, and the next size up when it's full.
-  const FOLDER_SIZES = ['2x2', '4x2', '4x4'];
+  const FOLDER_SIZES = ['2x2', '4x2', '4x3', '4x4'];
   const folderCols = (size) => (size === '6x4' ? 6 : size === '2x2' || size === '2x4' ? 2 : size === '3x4' ? 3 : 4);
-  const folderRows = (size) => (size === '2x2' || size === '4x2' ? 2 : 4);
+  const folderRows = (size) => (size === '2x2' || size === '4x2' ? 2 : size === '4x3' ? 3 : 4);
   const folderCap = (size) => folderCols(size) * folderRows(size);
   // Grow the folder until it can hold n apps. False when the page has no room.
   function fitFolder(w, n) {
     while (folderCap(w.size) < n) {
-      const i = FOLDER_SIZES.indexOf(w.size === '2x4' || w.size === '3x4' ? '4x2' : w.size); // tall ones grow to 4x4 next
+      const i = FOLDER_SIZES.indexOf(w.size === '2x4' ? '4x2' : w.size === '3x4' ? '4x3' : w.size); // 2×4 (8) grows to 4×3, 3×4 (12) to 4×4
       if (i < 0 || i >= FOLDER_SIZES.length - 1) { showNoRoom(); return false; }
       if (!resizeTo(w, FOLDER_SIZES[i + 1])) return false;
     }

@@ -167,7 +167,7 @@ export const extraWidgets = {
     hideName: true, // the timer says what it is
     theme: {}, // its own look ("Default"): solid dark with a blue progress edge
     size: '2x2',
-    sizes: ['2x2', '2x4', '3x4', '4x2', '4x4'],
+    sizes: ['2x2', '2x4', '3x4', '4x2', '4x3', '4x4'],
     create: () => ({ focus: 25, short: 5, long: 15, every: 4, chime: true, goal: 8 }),
     mount(body, w, api) {
       const d = w.data;
@@ -311,7 +311,7 @@ export const extraWidgets = {
     hideName: true, // it has its own heading with the Notes logo
     theme: {}, // its own look ("Default"): warm paper
     size: '2x2', // new ones start small
-    sizes: ['2x2', '2x4', '3x4', '4x2', '4x4'],
+    sizes: ['2x2', '2x4', '3x4', '4x2', '4x3', '4x4'],
     create: () => ({ show: 'all' }),
     mount(body, w, api) {
       const d = w.data;
@@ -388,7 +388,7 @@ export const extraWidgets = {
     icon: I.note,
     hideName: true,
     size: '2x2',
-    sizes: ['2x2', '2x4', '3x4', '4x2', '4x4'],
+    sizes: ['2x2', '2x4', '3x4', '4x2', '4x3', '4x4'],
     // Right-click colours (pastels)
     colors: [
       ['#f6d47a', 'Butter'], ['#f7bfa6', 'Peach'], ['#f5bcd3', 'Rose'], ['#d3c3f3', 'Lavender'],
@@ -430,7 +430,7 @@ export const extraWidgets = {
     hideName: true, // the month says what it is
     theme: {}, // its own look ("Default"): frosted grey glass
     size: '2x2', // new ones start small
-    sizes: ['2x2', '3x4', '4x2', '4x4'],
+    sizes: ['2x2', '3x4', '4x2', '4x3', '4x4'],
     create: () => ({ marks: {}, view: 'week' }),
     mount(body, w, api) {
       const d = w.data;
@@ -547,7 +547,7 @@ export const extraWidgets = {
     icon: I.agenda,
     theme: {}, // its own look ("Default"): warm paper
     size: '2x2', // new ones start small
-    sizes: ['2x2', '2x4', '3x4', '4x2', '4x4'],
+    sizes: ['2x2', '2x4', '3x4', '4x2', '4x3', '4x4'],
     create: () => ({}),
     mount(body, w, api) {
       const d = w.data;

@@ -11,7 +11,7 @@ const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 
 const DAY = 86400000;
 const daysBetween = (a, b) => Math.round((midnight(b) - midnight(a)) / DAY); // calendar days, DST-safe enough
 const narrow = (w) => w.size === '2x2' || w.size === '2x4';
-const tall = (w) => w.size === '2x4' || w.size === '3x4' || w.size === '4x4';
+const tall = (w) => w.size === '2x4' || w.size === '3x4' || w.size === '4x3' || w.size === '4x4';
 const fmtDate = (d, opts = { weekday: 'short', day: 'numeric', month: 'short' }) => d.toLocaleDateString(undefined, opts);
 const toMin = (hhmm) => { const [h, m] = (hhmm || '0:0').split(':').map(Number); return h * 60 + (m || 0); };
 const fmtHM = (hhmm) => new Date(2000, 0, 1, ...hhmm.split(':').map(Number)).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -128,7 +128,7 @@ const countdown = {
   icon: I.countdown,
   hideName: true,
   size: '2x2',
-  sizes: ['2x2', '2x4', '3x4', '4x2', '4x4'],
+  sizes: ['2x2', '2x4', '3x4', '4x2', '4x3', '4x4'],
   create: () => ({ events: [] }),
   mount(body, w, api) {
     const d = w.data;
@@ -169,7 +169,7 @@ const countdown = {
         hero.append(bar);
       }
       root.append(hero);
-      const room = w.size === '2x2' ? 0 : w.size === '4x2' ? 3 : w.size === '2x4' ? 4 : 7;
+      const room = w.size === '2x2' ? 0 : w.size === '4x2' ? 3 : w.size === '4x3' ? 5 : w.size === '2x4' ? 4 : 7;
       if (room && rest.length) {
         const ul = el('ul', 'cd-list');
         for (const e of rest.slice(0, room)) {
@@ -181,7 +181,7 @@ const countdown = {
         }
         root.append(ul);
       }
-      root.classList.toggle('cd-side', w.size === '4x2' && rest.length > 0);
+      root.classList.toggle('cd-side', (w.size === '4x2' || w.size === '4x3') && rest.length > 0);
     };
     draw();
     let lastDay = dayKey(new Date());
@@ -231,7 +231,7 @@ const progress = {
   icon: I.progress,
   hideName: true,
   size: '2x2',
-  sizes: ['2x2', '2x4', '3x4', '4x2', '4x4'],
+  sizes: ['2x2', '2x4', '3x4', '4x2', '4x3', '4x4'],
   create: () => ({ show: { day: true, week: true, month: true, year: true }, weekStart: 1, ranges: [] }),
   mount(body, w) {
     const d = w.data;
@@ -314,7 +314,7 @@ const habits = {
   icon: I.habits,
   hideName: true,
   size: '4x2',
-  sizes: ['2x2', '2x4', '3x4', '4x2', '4x4'],
+  sizes: ['2x2', '2x4', '3x4', '4x2', '4x3', '4x4'],
   create: () => ({ habits: [], log: {} }),
   mount(body, w, api) {
     const d = w.data;
@@ -562,7 +562,7 @@ const calculator = {
   icon: I.calc,
   hideName: true,
   size: '2x2',
-  sizes: ['2x2', '2x4', '3x4', '4x2', '4x4'],
+  sizes: ['2x2', '2x4', '3x4', '4x2', '4x3', '4x4'],
   create: () => ({ history: [] }),
   editFocus: '.calc-in',
   mount(body, w, api) {
@@ -676,7 +676,7 @@ const timetable = {
   icon: I.timetable,
   hideName: true,
   size: '2x2',
-  sizes: ['2x2', '2x4', '3x4', '4x2', '4x4'],
+  sizes: ['2x2', '2x4', '3x4', '4x2', '4x3', '4x4'],
   create: () => ({ classes: [] }),
   mount(body, w, api) {
     const d = w.data;
