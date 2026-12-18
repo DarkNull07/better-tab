@@ -22,6 +22,8 @@ import { teamWidgets } from './team-widgets.js';
 import { googleWidgets } from './google-widget.js';
 import { todoistWidgets } from './todoist-widget.js';
 import { lifeWidgets } from './widgets-life.js';
+import { browseWidgets } from './widgets-browse.js';
+import { calmWidgets } from './widgets-calm.js';
 import { fmtTime, use24 } from './timefmt.js';
 import { tidyHints } from './settings-ui.js';
 
@@ -88,6 +90,14 @@ const ICONS = {
 
 const HERE_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const MAX_CITIES = 4;
+
+/** Open apps in new background tabs (a folder's "Open all"). */
+function openAllIn(apps) {
+  for (const a of apps.filter(Boolean)) {
+    if (globalThis.chrome?.tabs) chrome.tabs.create({ url: a.url, active: false });
+    else window.open(a.url, '_blank', 'noopener');
+  }
+}
 
 export const WIDGET_TYPES = {
   /* ---------- to-do ---------- */
@@ -485,6 +495,13 @@ export const WIDGET_TYPES = {
       const appIcon = (app) => { const img = document.createElement('img'); img.alt = ''; img.draggable = false; img.dataset.appIcon = app.id; img.src = api.apps.icon(app); return img; };
       const changed = () => { api.save(); api.apps.changed(); draw(); };
       const compact = () => !!d.compact;
+      // Middle-click the folder (not an app in it) to open every app in it, each in a new tab.
+      body.addEventListener('mousedown', (e) => { if (e.button === 1 && !e.target.closest('.fd-app')) e.preventDefault(); });
+      body.addEventListener('auxclick', (e) => {
+        if (e.button !== 1 || e.target.closest('.fd-app')) return;
+        e.preventDefault();
+        openAllIn(mine().map((id) => all().find((a) => a.id === id)));
+      });
       let dragId = null;
 
       function put(id) {
@@ -690,7 +707,7 @@ export const WIDGET_TYPES = {
 /* ---------- Pinterest ---------- */
 const pinMemo = new Map(); // widget id -> last pins, so a settings change redraws instantly
 
-Object.assign(WIDGET_TYPES, extraWidgets, lifeWidgets, teamWidgets, googleWidgets, todoistWidgets);
+Object.assign(WIDGET_TYPES, extraWidgets, lifeWidgets, browseWidgets, calmWidgets, teamWidgets, googleWidgets, todoistWidgets);
 
 WIDGET_TYPES.pinterest = {
   name: 'Pinterest',
@@ -2075,6 +2092,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
   const closeCtx = () => { ctxMenu.hidden = true; };
   document.addEventListener('pointerdown', (e) => { if (!ctxMenu.contains(e.target)) closeCtx(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeCtx(); });
+  const folderApps = (w) => (w.data.ids || []).map((id) => apps?.all().find((a) => a.id === id)).filter(Boolean);
   layer.addEventListener('contextmenu', (e) => {
     const el = e.target.closest('.widget');
     // keep the normal menu for typing (a sticky note is all text, so it gets the widget menu)
@@ -2106,6 +2124,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
         + '<button type="button" role="menuitem" data-act="app-delete" class="danger">Delete app</button>')
         + (gone ? '<button type="button" role="menuitem" data-act="remove" class="danger">Remove</button>' : '');
     } else ctxMenu.innerHTML = swatches + (folderFull ? '<button type="button" role="menuitem" data-act="add-app">Add app</button><hr>' : '')
+      + (w.type === 'folder' && folderApps(w).length > 1 ? `<button type="button" role="menuitem" data-act="open-all">Open all ${folderApps(w).length}</button><hr>` : '')
       + (canEdit(WIDGET_TYPES[w.type]) ? '<button type="button" role="menuitem" data-act="edit">Settings</button>' : '')
       + '<button type="button" role="menuitem" data-act="settings">Appearance</button>' + moveItem
       + '<hr><button type="button" role="menuitem" data-act="remove" class="danger">Remove widget</button>';
@@ -2156,6 +2175,7 @@ export function createWidgetLayer({ layer, getList, save, getBounds, getSettings
     if (act === 'add-app') {
       openPicker(w, ctxAt);
     }
+    if (act === 'open-all') openAllIn(folderApps(w));
   });
 
   // Send a widget to another mode: same spot there if it's free, else the nearest free one.

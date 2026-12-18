@@ -2,6 +2,8 @@
 // Same shape as the others (see widgets.js): create() gives the starting data, mount() draws it,
 // settings() lists what the Settings panel offers.
 
+import { calc, evaluate, fmtNum, ensureRates } from './calc.js';
+
 const uid = () => Math.random().toString(36).slice(2, 10);
 const pad = (n) => String(n).padStart(2, '0');
 const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -442,123 +444,9 @@ const habits = {
 
 /* ============================ Calculator ============================ */
 
-// Units for "5 km to mi": factor to the base unit of each kind (temperature is special).
-const UNITS = {};
-const kind = (k, map) => { for (const [names, f] of map) for (const n of names.split(' ')) UNITS[n] = { k, f }; };
-kind('length', [['mm', 0.001], ['cm', 0.01], ['m meter meters metre metres', 1], ['km', 1000], ['in inch inches', 0.0254], ['ft foot feet', 0.3048], ['yd yard yards', 0.9144], ['mi mile miles', 1609.344]]);
-kind('mass', [['mg', 0.001], ['g gram grams', 1], ['kg kilo kilos', 1000], ['lb lbs pound pounds', 453.59237], ['oz ounce ounces', 28.349523125]]);
-kind('time', [['ms', 0.001], ['s sec secs second seconds', 1], ['min mins minute minutes', 60], ['h hr hrs hour hours', 3600], ['d day days', 86400], ['wk week weeks', 604800]]);
-kind('data', [['b byte bytes', 1], ['kb', 1e3], ['mb', 1e6], ['gb', 1e9], ['tb', 1e12], ['kib', 1024], ['mib', 1048576], ['gib', 1073741824]]);
-kind('speed', [['kmh kph', 1 / 3.6], ['mph', 0.44704], ['mps', 1]]);
-kind('volume', [['ml', 0.001], ['l liter liters litre litres', 1], ['gal gallon gallons', 3.785411784], ['cup cups', 0.2365882365]]);
-for (const n of ['c', '°c', 'celsius', 'f', '°f', 'fahrenheit', 'k', 'kelvin']) UNITS[n] = { k: 'temp', t: n.replace('°', '')[0] };
-const toC = (v, t) => (t === 'c' ? v : t === 'f' ? (v - 32) * 5 / 9 : v - 273.15);
-const fromC = (v, t) => (t === 'c' ? v : t === 'f' ? v * 9 / 5 + 32 : v + 273.15);
-
-// A small, safe expression reader (no eval): + − × ÷ ^ %, parentheses, "of", factorial,
-// functions and constants. Throws on anything it doesn't understand.
-const FNS = {
-  sqrt: Math.sqrt, cbrt: Math.cbrt, abs: Math.abs, round: Math.round, floor: Math.floor, ceil: Math.ceil,
-  ln: Math.log, log: Math.log10, log2: Math.log2, exp: Math.exp,
-  sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan,
-  sind: (x) => Math.sin(x * Math.PI / 180), cosd: (x) => Math.cos(x * Math.PI / 180), tand: (x) => Math.tan(x * Math.PI / 180),
-};
-function evaluate(src, ans = 0) {
-  const s = src.replace(/[×x](?=\s*[\d(.])/g, '*').replace(/[÷]/g, '/').replace(/[−–]/g, '-').replace(/,(?=\d{3}\b)/g, '').replace(/\*\*/g, '^');
-  const toks = [];
-  const re = /\s*(?:(\d+(?:\.\d*)?(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?)|([a-zA-Zπ_]\w*)|(\S))/gy;
-  let m;
-  re.lastIndex = 0;
-  while (re.lastIndex < s.length && (m = re.exec(s))) {
-    if (m[1] !== undefined) toks.push({ n: parseFloat(m[1]) });
-    else if (m[2] !== undefined) toks.push({ id: m[2].toLowerCase() });
-    else if (m[3] !== undefined) toks.push({ op: m[3] });
-  }
-  let i = 0;
-  const peek = () => toks[i];
-  const isOp = (o) => toks[i]?.op === o;
-  const fail = () => { throw new Error('?'); };
-  // expr := term (('+'|'-') term)*
-  function expr() {
-    let v = term();
-    while (isOp('+') || isOp('-')) { const o = toks[i++].op; const r = term(); v = o === '+' ? v + r : v - r; }
-    return v;
-  }
-  // term := power (('*'|'/'|'of'|implicit) power)*
-  function term() {
-    let v = unary();
-    for (;;) {
-      if (isOp('*')) { i++; v *= unary(); }
-      else if (isOp('/')) { i++; v /= unary(); }
-      else if (peek()?.id === 'of' || peek()?.id === 'mod') { const id = toks[i++].id; const r = unary(); v = id === 'of' ? v * r : ((v % r) + r) % r; }
-      else if (peek() && (peek().n !== undefined || peek().op === '(' || (peek().id && peek().id !== 'to' && peek().id !== 'in'))) v *= unary(); // 2pi, 3(4)
-      else return v;
-    }
-  }
-  function unary() {
-    if (isOp('-')) { i++; return -unary(); }
-    if (isOp('+')) { i++; return unary(); }
-    return power();
-  }
-  function power() {
-    const b = postfix();
-    if (isOp('^')) { i++; return b ** unary(); } // right-associative
-    return b;
-  }
-  function postfix() {
-    let v = atom();
-    for (;;) {
-      if (isOp('%')) { i++; v /= 100; }
-      else if (isOp('!')) {
-        i++;
-        if (v < 0 || v > 170 || !Number.isInteger(v)) fail();
-        let f = 1; for (let k = 2; k <= v; k++) f *= k; v = f;
-      } else return v;
-    }
-  }
-  function atom() {
-    const t = toks[i++];
-    if (!t) fail();
-    if (t.n !== undefined) return t.n;
-    if (t.op === '(') { const v = expr(); if (!isOp(')')) fail(); i++; return v; }
-    if (t.id) {
-      if (t.id === 'pi' || t.id === 'π') return Math.PI;
-      if (t.id === 'e') return Math.E;
-      if (t.id === 'ans') return ans;
-      if (FNS[t.id]) {
-        const arg = isOp('(') ? (i++, (() => { const v = expr(); if (!isOp(')')) fail(); i++; return v; })()) : unary();
-        return FNS[t.id](arg);
-      }
-    }
-    return fail();
-  }
-  const v = expr();
-  if (i !== toks.length) fail();
-  return v;
-}
-// "<expression> <unit> to <unit>" converts; anything else is plain maths.
-function calc(src, ans) {
-  const m = src.trim().match(/^(.*?)\s*([a-z°]+)\s+(?:to|in|as)\s+([a-z°]+)\s*$/i);
-  if (m && m[1].trim()) {
-    const a = UNITS[m[2].toLowerCase()], b = UNITS[m[3].toLowerCase()];
-    if (a && b && a.k === b.k) {
-      const v = evaluate(m[1], ans);
-      const out = a.k === 'temp' ? fromC(toC(v, a.t), b.t) : v * a.f / b.f;
-      return { value: out, unit: m[3] };
-    }
-  }
-  return { value: evaluate(src, ans) };
-}
-function fmtNum(v) {
-  if (!Number.isFinite(v)) return Number.isNaN(v) ? 'Not a number' : (v > 0 ? '∞' : '−∞');
-  const clean = Number(v.toPrecision(12));
-  if (Math.abs(clean) >= 1e15 || (clean !== 0 && Math.abs(clean) < 1e-6)) return clean.toExponential(6).replace(/\.?0+e/, 'e');
-  return clean.toLocaleString(undefined, { maximumFractionDigits: 10 });
-}
-
 const calculator = {
   name: 'Calculator',
-  description: 'Type maths and see the answer as you go. Converts units too: “5 km to mi”, “180 lb in kg”, “98.6 f to c”.',
+  description: 'Type maths and see the answer as you go. Converts units and money too: “5 km to mi”, “98.6 f to c”, “$20 to inr”.',
   icon: I.calc,
   hideName: true,
   size: '2x2',
@@ -589,7 +477,14 @@ const calculator = {
       out.classList.remove('hint');
       try {
         last = calc(src, ans());
-        out.textContent = '= ' + fmtNum(last.value) + (last.unit ? ' ' + last.unit : '');
+        if (last.pending) {
+          last = null;
+          out.textContent = 'Getting exchange rates…';
+          out.classList.add('hint');
+          ensureRates().then((ok) => { if (input.value === src) { if (ok) show(); else out.textContent = 'Exchange rates are offline'; } });
+          return;
+        }
+        out.textContent = '= ' + fmtNum(last.value, last) + (last.unit ? ' ' + last.unit : '');
       } catch {
         out.textContent = '';
       }
@@ -606,7 +501,7 @@ const calculator = {
         const b = el('button');
         b.type = 'button';
         b.title = 'Use this result (Shift-click to copy)';
-        b.append(el('span', 'calc-h-expr', h.expr), el('span', 'calc-h-val', fmtNum(h.value) + (h.unit ? ' ' + h.unit : '')));
+        b.append(el('span', 'calc-h-expr', h.expr), el('span', 'calc-h-val', fmtNum(h.value, h) + (h.unit ? ' ' + h.unit : '')));
         b.addEventListener('click', (e) => {
           const v = String(Number(h.value.toPrecision(12)));
           if (e.shiftKey) return copy(v);
@@ -624,12 +519,12 @@ const calculator = {
       if (e.key === 'Enter') {
         e.preventDefault();
         if (!last) { if (input.value.trim() && !reduceMotion()) input.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-5px)' }, { transform: 'translateX(4px)' }, { transform: 'translateX(0)' }], { duration: 240 }); return; }
-        d.history.unshift({ expr: input.value.trim(), value: last.value, unit: last.unit });
+        d.history.unshift({ expr: input.value.trim(), value: last.value, unit: last.unit, ...(last.money ? { money: true } : {}) });
         d.history.length = Math.min(d.history.length, 30);
         api.save();
         input.value = '';
         drawHist(); show();
-        out.textContent = '= ' + fmtNum(d.history[0].value) + (d.history[0].unit ? ' ' + d.history[0].unit : '');
+        out.textContent = '= ' + fmtNum(d.history[0].value, d.history[0]) + (d.history[0].unit ? ' ' + d.history[0].unit : '');
         out.classList.remove('hint');
       } else if (e.key === 'Escape') { input.value = ''; show(); }
       else if (e.key === 'ArrowUp' && !input.value && d.history[0]) { e.preventDefault(); input.value = d.history[0].expr; show(); }

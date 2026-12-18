@@ -200,6 +200,7 @@ export function buildSettings(container, sections, ctx) {
   }
 
   container.innerHTML = '';
+  const openers = new Map();
   for (const sec of sections) {
     const s = document.createElement('section');
     s.className = 's-section';
@@ -224,6 +225,7 @@ export function buildSettings(container, sections, ctx) {
       if (v) open.add(sec.id); else open.delete(sec.id);
     };
     setOpen(open.has(sec.id));
+    openers.set(sec.id, () => { setOpen(true); return s; });
     head.addEventListener('click', () => { setOpen(!s.classList.contains('open')); ctx.setOpenSections?.([...open]); });
     if (sec.summary) refreshers.push(() => { sum.textContent = sec.summary(); });
     s.append(head, body);
@@ -233,7 +235,12 @@ export function buildSettings(container, sections, ctx) {
   function refreshAll() { refreshers.forEach((fn) => fn()); tidyHints(container); }
   refreshAll();
   watchHints(container);
-  return { refresh: refreshAll };
+  // Open one section (from the command palette) and bring it into view.
+  function openSection(id) {
+    const s = openers.get(id)?.();
+    if (s) setTimeout(() => s.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }), 60);
+  }
+  return { refresh: refreshAll, openSection };
 }
 
 /* ---------- long hints become an ⓘ button ----------

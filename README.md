@@ -60,12 +60,26 @@ A few ideas guide every decision:
 
 **Apps and search**
 - A dock of your own apps: paste a link and the name and icon are found for you
+- Import your bookmarks bar as apps in one click (Settings → App bar)
 - Bar or Drawer style, drag to reorder, keyboard navigation
 - One search box for your apps and the web, with Google, Claude, ChatGPT, Perplexity and more
 - Start typing anywhere on the page to search
+- Search suggestions as you type (Google, or DuckDuckGo for DuckDuckGo and Brave); pick one with `↑` `↓`
+- Bangs: `!yt lofi`, `!gh bettertab`, `!w tokyo`, `!a`, `!r`, `!maps`, `!tr`, `!mdn`, `!npm` and more, at the start or the end; type `!` to see them all
+- Type a site (`github.com/…`) and press Enter to go straight there
+- Answers right in the bar: `15% of 80`, `5 km to mi`, `$20 to inr`, `€50 in $` (press Enter to copy)
+
+**Command palette** (`⌘/Ctrl` + `K`)
+- One box for everything: apps in every mode, open tabs (jump to one), bookmarks and history (if you allow it), maths and currency, and the web
+- Every action too: open a settings section, add any widget, save open tabs, focus mode, night mode, export a backup, Chrome's own pages
+- Press `?` for every keyboard shortcut
+
+**Focus mode**
+- One button in the top bar hides widgets, apps and search and leaves just the picture and the time
 
 **Look & feel**
 - Reduce transparency: solid panels instead of frosted glass, much lighter on the GPU (follows the system setting too)
+- Custom CSS for anything else you want to change (Advanced settings)
 - A greeting above the date ("Good evening, DarkNull")
 - Respects Reduce motion, Reduce transparency and Increase contrast
 
@@ -78,12 +92,19 @@ A few ideas guide every decision:
 - Countdown: days left until exams, trips and birthdays, the closest one big
 - Time left: how much of today, the week, the month and the year is gone, plus your own ranges (a semester)
 - Habits: tick daily habits, see the week at a glance and keep streaks going
-- Calculator: answers as you type, history, and unit conversions (`5 km to mi`, `98.6 f to c`, `180 lb in kg`)
+- Calculator: answers as you type, history, unit conversions (`5 km to mi`, `98.6 f to c`, `180 lb in kg`, `2 acres in m2`) and currency (`$20 to inr`, live rates)
+- Saved tabs: save every open tab as a group in one click (and close them), then reopen a group, one tab, or the lot in a new window later
+- Frequent & closed: your most visited sites and the tabs you just closed, one click to reopen
+- Feeds: headlines from any RSS or Atom feed, with presets (Hacker News, The Verge, BBC, Ars Technica, GitHub Blog, NASA…); read items fade
+- Sounds: rain, thunder, waves, wind, fire, a stream, birds and white, pink or brown noise, mixed your way, with mixes and a sleep timer. Made on your computer, nothing downloaded, and it keeps playing when you leave the tab
+- Breathe: a guided breathing flower (calm, box, 4-7-8, coherent breathing)
+- Quote: a short, properly sourced line each day, or your own
+- Analog clock: a calm clock face in any time zone
 - Timetable: what class or meeting is on now, what's next and when; paste a whole week as `Mon 09:00-09:50 Maths @ A-101`
 - Sizes: 2×2, 2×4, 3×4, 4×2, 4×3 and 4×4 (most widgets offer the new 3×4 and 4×3)
 - Gmail accounts: every Gmail account signed in on your browser, one click to each inbox, with unread counts. It rests as a small Gmail icon and opens on hover (or stays open, or opens on click), in every mode, Work included
 - Todoist: today's tasks, the next 7 days, your Inbox, all tasks or any filter (switch from the widget's title), tick to complete with undo, and quick add with Todoist's shorthand (`Call mum tomorrow 6pm p1 #Home`)
-- App folders that grow with your apps, or stay a compact square with the rest one click away
+- App folders that grow with your apps, or stay a compact square with the rest one click away; right-click → **Open all**, or middle-click the folder
 - Drag any app from the bar onto an empty spot of the widget grid and it moves there, off the bar; drag it back onto the bar (or right-click → Move back to the bar) to return it. Hiding widgets puts them back on the bar for the moment
 - The widget grid runs all the way down the screen, beside the search bar and the app bar
 - GitHub contributions, GitLab, Jira and Pinterest
@@ -142,8 +163,13 @@ Click **Remove** on BetterTab's card in `chrome://extensions`. This also deletes
 | Key | What it does |
 | --- | --- |
 | `/` or just start typing | Search |
-| `Enter` | Open the top match |
+| `⌘/Ctrl` + `K` | Command palette: apps, tabs, actions, bookmarks, the web |
+| `?` | Show every shortcut |
+| `Enter` | Open the top match (or copy the answer) |
 | `Shift` + `Enter` | Search the web |
+| `↑` `↓` | Pick a suggestion |
+| `Tab` | Finish a `!bang` |
+| `⌘/Ctrl` + `Enter` | Open in a new tab (in the palette) |
 | `←` `→` | Move between apps in the dock |
 | `↑` | Open the app drawer (Drawer style) |
 | `Esc` | Close the drawer, a menu or Notes |
@@ -159,6 +185,9 @@ BetterTab has no backend. It doesn't collect analytics, doesn't use cookies and 
 - **Gmail accounts** reads Gmail's own inbox feed (`mail.google.com/mail/u/0/feed/atom`, `/u/1`, …) with your browser's existing Gmail sign-in, to learn which email is at each number. Nothing else is used, and the list is kept on this computer and left out of backups.
 - **Update check:** once a day BetterTab asks GitHub (`api.github.com`, repository `DarkNull07/better-tab`) for the latest release, to tell you when a new version is out. It sends nothing about you, and you can turn it off in **Settings → About**.
 - **Todoist** uses your personal API token, sent only to `api.todoist.com`. It stays on this computer and is left out of backups.
+- **Search suggestions** send what you type in the search bar to Google's (or DuckDuckGo's) suggestion service, the same as typing in the address bar. Turn them off in **Settings → Search**.
+- **Exchange rates** for currency answers come from [open.er-api.com](https://www.exchangerate-api.com/docs/free) (no key, nothing about you), at most twice a day.
+- **Feeds** are fetched straight from the sites you add.
 - **Network requests** are made only for what you use: app icons (from the sites themselves, Google's and DuckDuckGo's favicon services, the App Store, or Brandfetch if you add a key), weather from [Open-Meteo](https://open-meteo.com/), the depth model from Hugging Face when you choose to download it, and the services you connect in widgets (Google Calendar, GitHub, GitLab, Jira, Pinterest). Tokens for those stay on this computer and are left out of backups.
 
 ### Why it asks for these permissions
@@ -169,6 +198,8 @@ BetterTab has no backend. It doesn't collect analytics, doesn't use cookies and 
 | `favicon` | Show site icons for your apps |
 | `geolocation` | Local weather, only if you allow it (you can type a city instead) |
 | `identity` | Sign in to Pinterest for the Pinterest widget |
+| `offscreen` | Keep the Sounds widget playing after you leave the new tab |
+| Optional: `bookmarks`, `history`, `topSites`, `sessions` | Asked only when you use them: bookmarks and history in the palette, importing the bookmarks bar, Frequent & closed |
 | Access to all sites | Find app icons from any site you add, and read watch progress on streaming sites |
 
 ## Project structure
@@ -185,7 +216,10 @@ better-tab/
 │   ├── notes.js         The Notes app
 │   ├── google-widget.js Gmail accounts widget
 │   ├── todoist-widget.js Todoist widget
-│   ├── search.js        Search bar and engines
+│   ├── search.js        Search bar, engines, bangs and suggestions
+│   ├── commands.js      Command palette and shortcut sheet
+│   ├── calc.js          Maths, units and currency
+│   ├── sound-engine.js  Ambient sounds (runs in offscreen.html)
 │   ├── engine.js        3D Wallpaper Engine (depth model + cut-out)
 │   ├── palette.js       Clock colours picked from a picture
 │   ├── watch-*.js       Keep watching content scripts

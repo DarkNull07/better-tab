@@ -9,6 +9,8 @@ import { buildSettings } from './settings-ui.js';
 import { uiConfirm, uiAlert } from './ui-dialog.js';
 import { createWidgetLayer, WIDGET_TYPES } from './widgets.js';
 import { createSearch, ENGINES } from './search.js';
+import { createPalette, createShortcutSheet } from './commands.js';
+import { stashOpenTabs } from './widgets-browse.js';
 import { flip, exit, measure, play, reducedMotion } from './motion.js';
 import { openNotes, NOTES_ICON } from './notes.js';
 import { setClock24 } from './timefmt.js';
@@ -444,7 +446,7 @@ function fitTopbar() {
     : [[], ['tb-compact'], ['tb-compact', 'tb-no-night'], ['tb-compact', 'tb-no-night', 'tb-no-widgets']];
   const fits = (lv) => {
     const left = lv.includes('tb-compact') ? smallNav : fullNav;
-    const nBtn = (lv.includes('tb-no-night') ? 0 : 1) + (lv.includes('tb-no-widgets') ? 0 : 1);
+    const nBtn = 1 + (lv.includes('tb-no-night') ? 0 : 1) + (lv.includes('tb-no-widgets') ? 0 : 1); // + Focus, always there
     const right = nBtn ? nBtn * btn + (nBtn - 1) * btnGap : 0;
     if (!mini) return pad + left + room + right + pad <= W;
     const cw = lv.includes('tb-no-date') ? timeOnly : withDate;
@@ -1564,6 +1566,11 @@ const SETTINGS = [
         get: () => state.settings.searchRemember !== false, set: (v) => { state.settings.searchRemember = v; save(); },
       },
       {
+        type: 'toggle', label: 'Suggestions', when: () => searchShown(),
+        hint: 'Ideas from the search service as you type. Pick one with ↑',
+        get: () => state.settings.searchSuggest !== false, set: (v) => { state.settings.searchSuggest = v; save(); }, onChange: () => searchUI.refresh(),
+      },
+      {
         type: 'toggle', label: 'Find my apps', advanced: true, when: () => searchShown(),
         hint: 'Show your apps that match as you type',
         get: () => state.settings.searchApps !== false, set: (v) => { state.settings.searchApps = v; save(); }, onChange: () => searchUI.refresh(),
@@ -1611,6 +1618,10 @@ const SETTINGS = [
           for (const p of state.profiles) for (const a of p.apps) { delete a.bfTriedAt; delete a.bfMissAt; }
           renderDock();
         },
+      },
+      {
+        type: 'buttons', label: 'Bookmarks bar', hint: 'Add the links on Chrome’s bookmarks bar as apps (asks Chrome once)',
+        buttons: [{ label: 'Import', onClick: (btn) => importBookmarks(btn) }],
       },
       {
         type: 'buttons', label: 'App icons', hint: 'Look up every icon in this mode again', advanced: true,
@@ -1755,6 +1766,17 @@ const SETTINGS = [
         onChange: () => applyLook(),
       },
       { type: 'text', key: 'greetName', label: 'Your name', placeholder: 'DarkNull', when: () => !!state.settings.greetOn, onChange: () => applyLook() },
+      {
+        type: 'custom', advanced: true,
+        render: (el) => {
+          el.innerHTML = '<div class="s-label"><div class="s-title">Custom CSS</div><div class="s-hint">Your own styles, applied on top. For example: .clock { letter-spacing: -0.04em }</div></div><textarea class="s-css" rows="5" spellcheck="false" placeholder="/* your CSS */" aria-label="Custom CSS"></textarea>';
+          const ta = el.querySelector('textarea');
+          let t;
+          ta.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { state.settings.customCss = ta.value.slice(0, 20000); applyCustomCss(); save(); }, 250); });
+          ta.addEventListener('keydown', (e) => { if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); ta.setRangeText('  ', ta.selectionStart, ta.selectionEnd, 'end'); ta.dispatchEvent(new Event('input')); } });
+        },
+        refresh: (el) => { const ta = el.querySelector('textarea'); if (document.activeElement !== ta) ta.value = state.settings.customCss || ''; },
+      },
     ],
   },
   {
@@ -1833,9 +1855,33 @@ async function resetClock() {
   save(); widgets.reset(); settingsUI.refresh();
 }
 
+/** Settings → App bar → Bookmarks bar: the links on Chrome's bookmarks bar become apps in this mode. */
+async function importBookmarks(btn) {
+  let ok = false;
+  try { ok = await chrome.permissions.request({ permissions: ['bookmarks'] }); } catch { ok = false; }
+  if (!ok) { uiAlert({ title: 'Can’t read bookmarks', message: 'Chrome didn’t allow BetterTab to read your bookmarks. Try again and choose Allow.' }); return; }
+  const tree = await chrome.bookmarks.getTree();
+  const bar = tree[0]?.children?.find((c) => c.id === '1') || tree[0]?.children?.[0];
+  const links = (bar?.children || []).filter((c) => c.url && /^https?:/i.test(c.url));
+  const key = (u) => u.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '');
+  const have = new Set(profile().apps.map((a) => key(a.url)));
+  const fresh = links.filter((b) => !have.has(key(b.url))).slice(0, 40);
+  for (const b of fresh) profile().apps.push({ id: uid(), name: (b.title || prettyName(b.url)).slice(0, 28), url: b.url, icon: null });
+  if (fresh.length) { save(); await renderDock(); }
+  if (btn) { btn.textContent = fresh.length ? `Added ${fresh.length}` : 'Nothing new'; setTimeout(() => { btn.textContent = 'Import'; }, 2000); }
+}
+
+let userCss = null;
+function applyCustomCss() {
+  const css = state.settings.customCss || '';
+  if (!css && !userCss) return;
+  if (!userCss) { userCss = document.createElement('style'); userCss.id = 'userCss'; document.head.append(userCss); }
+  userCss.textContent = css;
+}
+
 async function exportBackup() {
   const all = await store.getAll();
-  for (const k of Object.keys(all)) if (/^(pinterest|gitlab|jira|todoist|gacc|upd):/.test(k) || k === POP_KEY) delete all[k]; // sign-in and caches stay on this computer
+  for (const k of Object.keys(all)) if (/^(pinterest|gitlab|jira|todoist|gacc|upd|feed|fx):/.test(k) || k === POP_KEY || k === 'sounds') delete all[k]; // sign-in and caches stay on this computer
   // The Events widget's calendar link is a secret address (anyone with it can read the calendar):
   // it stays on this computer too. After a restore, the widget asks to connect again.
   for (const p of all.state?.profiles || []) {
@@ -2748,6 +2794,7 @@ const searchUI = createSearch({
     newTab: !!state?.settings?.searchNewTab,
     anywhere: state?.settings?.searchAnywhere !== false,
     hints: state?.settings?.searchHints !== false,
+    suggest: state?.settings?.searchSuggest !== false,
   }),
 });
 function applySearchOn() {
@@ -2755,6 +2802,130 @@ function applySearchOn() {
   if (searchEl.hidden === hide) return;
   flip(() => [searchEl, continueEl], () => { searchEl.hidden = hide; }, { enter: booted });
 }
+
+/* ============================ command palette, shortcuts, focus ============================ */
+
+const MAC = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || '');
+const AI = { // small action icons
+  gear: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></g></svg>',
+  plus: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>',
+  focus: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1" fill="currentColor"/></g></svg>',
+  moon: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1z"/></svg>',
+  note: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="17" rx="2.5"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></g></svg>',
+  keys: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M8 14h8"/></g></svg>',
+  chrome: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.3"/><path d="M12 8.7h8M9.2 13.7 5.2 6.6M14.8 13.7l-4 7"/></g></svg>',
+  tabs: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3.5" y="7.5" width="14" height="12" rx="2.2"/><path d="M7 4.5h11.3a2.2 2.2 0 0 1 2.2 2.2V16"/></g></svg>',
+};
+function openUrl(url, newTab = false) {
+  if (/^(chrome|edge|about|brave):/i.test(url) && globalThis.chrome?.tabs) { if (newTab) chrome.tabs.create({ url }); else chrome.tabs.update({ url }); return; }
+  if (newTab) window.open(url, '_blank', 'noopener'); else location.assign(url);
+}
+function openApp(app, newTab = false) {
+  if (app.builtin === 'notes') { openNotes(); return; }
+  openUrl(app.url, newTab || (!!state.settings.appsNewTab && !app.builtin));
+}
+function openSettingsAt(id) {
+  openSettings();
+  settingsUI.openSection?.(id);
+}
+let appToast;
+function say(text) {
+  if (!appToast) { appToast = document.createElement('div'); appToast.className = 'app-toast'; appToast.setAttribute('role', 'status'); document.body.append(appToast); }
+  appToast.textContent = text;
+  appToast.classList.add('in');
+  clearTimeout(say.t);
+  say.t = setTimeout(() => appToast.classList.remove('in'), 1800);
+}
+function paletteActions() {
+  const st = state.settings;
+  const chromePage = (title, url, keywords) => ({ title, sub: 'Chrome', icon: AI.chrome, keywords, run: (nt) => openUrl(url, nt) });
+  const acts = [
+    { title: 'Open settings', icon: AI.gear, keywords: ['preferences', 'options', 'customize'], top: true, run: () => openSettings() },
+    { title: 'Add an app', icon: AI.plus, keywords: ['new app', 'shortcut', 'website'], top: true, run: () => openAddSheet('apps') },
+    { title: 'Add a widget', icon: ICON.widgets.replace('<svg ', '<svg width="16" height="16" '), keywords: ['new widget'], top: true, run: () => openAddSheet('widgets') },
+    { title: st.focus ? 'Leave focus mode' : 'Focus mode', sub: st.focus ? '' : 'Just the clock and search', icon: AI.focus, keywords: ['zen', 'minimal', 'distraction', 'hide everything'], top: true, run: () => setFocus(!state.settings.focus) },
+    { title: st.widgetsShown === false ? 'Show widgets' : 'Hide widgets', icon: ICON.widgets.replace('<svg ', '<svg width="16" height="16" '), keywords: ['widgets'], top: true, run: () => $('#widgetsBtn').click() },
+    { title: st.night ? 'Turn off night mode' : 'Night mode', icon: AI.moon, keywords: ['dark', 'dim', 'night'], run: () => $('#nightBtn').click() },
+    { title: 'Open Notes', icon: AI.note, keywords: ['note', 'write', 'notes'], top: true, run: () => openNotes() },
+    { title: 'Save open tabs', sub: 'Into the Saved tabs widget', icon: AI.tabs, keywords: ['stash', 'session', 'tabs', 'save tabs'], run: async () => { const n = await stashOpenTabs(); say(n ? `Saved ${n} tab${n === 1 ? '' : 's'}` : 'No other tabs to save in this window'); } },
+    { title: 'Change wallpaper', icon: ICON.wallpaper.replace('<svg ', '<svg width="16" height="16" '), keywords: ['background', 'photo', 'theme', 'wallpaper'], top: true, run: () => openSettingsAt('wallpaper') },
+    { title: 'Clock settings', icon: ICON.clock.replace('<svg ', '<svg width="16" height="16" '), keywords: ['time', '24-hour', 'clock size'], run: () => openSettingsAt('clock') },
+    { title: 'Search settings', icon: ICON.search.replace('<svg ', '<svg width="16" height="16" '), keywords: ['search engine', 'google', 'suggestions'], run: () => openSettingsAt('search') },
+    { title: 'App bar settings', icon: ICON.bar.replace('<svg ', '<svg width="16" height="16" '), keywords: ['dock', 'icons', 'bookmarks import'], run: () => openSettingsAt('appbar') },
+    { title: 'Look & feel', icon: ICON.look.replace('<svg ', '<svg width="16" height="16" '), keywords: ['greeting', 'transparency', 'custom css', 'theme'], run: () => openSettingsAt('look') },
+    { title: 'Check for updates', icon: ICON.about.replace('<svg ', '<svg width="16" height="16" '), keywords: ['version', 'release', 'update'], run: () => openSettingsAt('about') },
+    { title: 'Export a backup', icon: ICON.data.replace('<svg ', '<svg width="16" height="16" '), keywords: ['backup', 'export', 'save settings'], run: () => exportBackup() },
+    { title: 'Keyboard shortcuts', icon: AI.keys, kbd: '?', keywords: ['keys', 'hotkeys', 'help'], top: true, run: () => keySheet.open() },
+    chromePage('History', 'chrome://history', ['browsing history']),
+    chromePage('Downloads', 'chrome://downloads', ['files']),
+    chromePage('Bookmarks manager', 'chrome://bookmarks', ['bookmarks']),
+    chromePage('Extensions', 'chrome://extensions', ['add-ons', 'plugins']),
+    chromePage('Chrome settings', 'chrome://settings', ['browser settings']),
+    chromePage('Passwords', 'chrome://password-manager', ['password manager', 'logins']),
+    chromePage('Clear browsing data', 'chrome://settings/clearBrowserData', ['cache', 'cookies', 'clear history']),
+  ];
+  if (modesOn()) for (const p of state.profiles) if (p.id !== state.activeProfile) acts.push({ title: `Switch to ${p.name} mode`, icon: ICON.modes.replace('<svg ', '<svg width="16" height="16" '), keywords: ['mode', p.name], top: true, run: () => switchMode(p.id) });
+  for (const [type, t] of Object.entries(WIDGET_TYPES)) {
+    if (t.hidden) continue;
+    acts.push({ title: `Add widget: ${t.name}`, icon: `<span class="cmdk-wicon">${t.icon || ''}</span>`, keywords: ['widget', t.name], run: () => {
+      if (state.settings.widgetsShown === false) { state.settings.widgetsShown = true; applyWidgetsShown(); }
+      if (state.settings.focus) setFocus(false);
+      widgets.add(type);
+    } });
+  }
+  return acts;
+}
+const palette = createPalette({
+  mac: MAC,
+  apps: () => { const seen = new Set(); return [profile(), ...state.profiles.filter((p) => p !== profile())].flatMap((p) => p.apps).filter((a) => (seen.has(a.url) ? false : seen.add(a.url))); },
+  iconFor: (a) => iconSrc(a),
+  openApp, openUrl,
+  engine: () => ENGINES.find((e) => e.id === (tabEngine || state.settings.searchEngine)) || ENGINES[0],
+  actions: paletteActions,
+  copy: async (text) => { try { await navigator.clipboard.writeText(text); say(`Copied ${text}`); } catch { say('Couldn’t copy'); } },
+});
+const keySheet = createShortcutSheet({ mac: MAC });
+document.addEventListener('keydown', (e) => {
+  if (e.isComposing) return;
+  if ((e.key === 'k' || e.key === 'K') && (MAC ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey) {
+    e.preventDefault();
+    if (palette.isOpen) { palette.close(); return; }
+    if (document.querySelector('dialog[open]:not(.cmdk)')) return;
+    palette.open();
+    return;
+  }
+  if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector('dialog[open]') && !e.target.closest?.('input, textarea, select, [contenteditable]')) {
+    e.preventDefault();
+    keySheet.open();
+  }
+});
+
+/* Focus: everything but the clock, the date and the search bar fades away. */
+const FOCUS_PARTS = () => [$('#widgetLayer'), dock, $('#continue'), $('#profiles'), $('#widgetsBtn'), $('#nightBtn')].filter(Boolean);
+function applyFocus({ animate = false } = {}) {
+  const on = !!state.settings.focus;
+  const b = $('#focusBtn');
+  b.setAttribute('aria-pressed', String(on));
+  b.title = on ? 'Leave focus' : 'Focus: just the clock and search';
+  b.setAttribute('aria-label', b.title);
+  if (document.body.classList.contains('focus-mode') === on) return;
+  if (!animate || reducedMotion()) { document.body.classList.toggle('focus-mode', on); return; }
+  const parts = FOCUS_PARTS().filter((el) => !el.hidden);
+  if (on) {
+    Promise.all(parts.map((el) => el.animate([{ opacity: 1, filter: 'blur(0)' }, { opacity: 0, filter: 'blur(6px)' }], { duration: 320, easing: 'cubic-bezier(.4,0,.2,1)' }).finished.catch(() => {})))
+      .then(() => { if (state.settings.focus) document.body.classList.add('focus-mode'); });
+  } else {
+    document.body.classList.remove('focus-mode');
+    parts.forEach((el, i) => el.animate([{ opacity: 0, filter: 'blur(6px)' }, { opacity: 1, filter: 'blur(0)' }], { duration: 420, delay: i * 30, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' }));
+  }
+}
+function setFocus(on) {
+  state.settings.focus = on;
+  if (on) setDrawer(false);
+  applyFocus({ animate: true });
+  save();
+}
+$('#focusBtn').addEventListener('click', () => setFocus(!state.settings.focus));
 
 /* ============================ widgets ============================ */
 
@@ -2952,6 +3123,8 @@ async function boot() {
   applyWallpaper();
   applyNight();
   applyLook();
+  applyCustomCss();
+  applyFocus();
   applyWidgetsShown();
   applySearchOn(); searchUI.refresh();
   tick();
@@ -2993,6 +3166,8 @@ async function boot() {
     iconCache.clear();
     applyNight();
     applyLook();
+    applyCustomCss();
+    applyFocus({ animate: true });
     applyWidgetsShown();
     applySearchOn();
     searchUI.refresh();
