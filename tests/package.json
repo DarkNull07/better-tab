@@ -1,0 +1,11 @@
+{
+  "name": "bettertab-tests",
+  "private": true,
+  "description": "Browser tests for BetterTab: load the extension in Chromium and use it like a person would.",
+  "scripts": {
+    "test": "node --test --test-concurrency=2"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

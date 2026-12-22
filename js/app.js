@@ -1881,7 +1881,7 @@ function applyCustomCss() {
 
 async function exportBackup() {
   const all = await store.getAll();
-  for (const k of Object.keys(all)) if (/^(pinterest|gitlab|jira|todoist|gacc|upd|feed|fx):/.test(k) || k === POP_KEY || k === 'sounds') delete all[k]; // sign-in and caches stay on this computer
+  for (const k of Object.keys(all)) if (/^(pinterest|gitlab|jira|todoist|gacc|upd|feed|fx|cache):/.test(k) || k === POP_KEY || k === 'sounds') delete all[k]; // sign-in and caches stay on this computer
   // The Events widget's calendar link is a secret address (anyone with it can read the calendar):
   // it stays on this computer too. After a restore, the widget asks to connect again.
   for (const p of all.state?.profiles || []) {
@@ -1967,7 +1967,7 @@ document.addEventListener('pointerdown', (e) => {
   if (!$('#engineOverlay').hidden) return;
   closeSettings();
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sdlg.open && !document.querySelector('dialog[open]:not(#settingsDialog)')) closeSettings(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sdlg.open && !document.querySelector('dialog[open]:not(#settingsDialog):not(.out)')) closeSettings(); });
 
 function renderModeList() {
   const box = $('#modeList');
@@ -2068,36 +2068,88 @@ const loadImg = (el, src) => new Promise((resolve) => {
 });
 
 // Text that sits right on the wallpaper (date, clock, "Keep watching") turns dark when the
-// picture behind it is light, so it stays readable on a white or pale wallpaper.
-function readWallBrightness() {
+// picture behind it is light, so it stays readable on a white or pale wallpaper. And five
+// colours taken from it for the clock's colour choices.
+//
+// Both are worked out from a small copy of the picture, decoded off the main thread, and kept
+// per picture (and window shape), so a new tab normally just looks them up. Reading the full
+// picture through a canvas made Chrome decode it again on the main thread: ~300 ms on every tab.
+const LOOK_KEY = 'cache:wall-look';
+let lookCache = null; // { [key]: { top, bottom } | { palette } }
+const lookReady = store.get(LOOK_KEY).then((r) => { lookCache = r[LOOK_KEY] || {}; }).catch(() => { lookCache = {}; });
+let lookSaveT = 0;
+function rememberLook(key, val) {
+  lookCache[key] = { ...val, at: Date.now() };
+  const keys = Object.keys(lookCache);
+  if (keys.length > 24) keys.sort((a, b) => lookCache[a].at - lookCache[b].at).slice(0, keys.length - 24).forEach((k) => delete lookCache[k]);
+  clearTimeout(lookSaveT);
+  lookSaveT = setTimeout(() => store.set({ [LOOK_KEY]: lookCache }), 400);
+}
+let wallSig = '';      // which picture is showing: built-in id and version, or a saved one's id and sizes
+let wallSrcs = null;   // { bg, fg } of the picture on screen, for the small copies below
+const thumbMemo = new Map();
+// A small copy of a picture, decoded off the main thread. Made only when a look isn't cached yet.
+// 80×45 "medium" gives the same five colours as the full picture did; 192 wide is for brightness.
+function thumb(which, size) {
+  const src = wallSrcs?.[which];
+  if (!src) return Promise.resolve(null);
+  const key = `${src}|${size}`;
+  if (!thumbMemo.has(key)) {
+    const opts = size === 'palette' ? { resizeWidth: 80, resizeHeight: 45, resizeQuality: 'medium' } : { resizeWidth: 192, resizeQuality: 'medium' };
+    thumbMemo.set(key, fetch(src).then((r) => r.blob()).then((b) => createImageBitmap(b, opts)).catch(() => null));
+  }
+  return thumbMemo.get(key);
+}
+function setWallSrcs(bg, fg) {
+  for (const p of thumbMemo.values()) p.then((b) => b?.close());
+  thumbMemo.clear();
+  wallSrcs = { bg, fg };
+}
+const aspectKey = () => (innerWidth / Math.max(1, innerHeight)).toFixed(2);
+function applyBrightness({ top, bottom }) {
+  document.body.classList.toggle('wall-light-top', top);       // date and clock
+  document.body.classList.toggle('wall-light-bottom', bottom); // Keep watching label
+  applyClockColor();
+}
+async function readWallBrightness() {
+  const sig = wallSig, key = `${sig}|${aspectKey()}`;
+  if (!lookCache) await lookReady;
+  if (lookCache[key]) { applyBrightness(lookCache[key]); return; }
   try {
+    const [bg, fg] = await Promise.all([thumb('bg', 'look'), wallFg.classList.contains('none') ? null : thumb('fg', 'look')]);
+    if (sig !== wallSig || !bg) return;
+    const t = { bg, fg };
     const W = 96, H = Math.max(24, Math.round(96 * innerHeight / innerWidth));
-    const c = document.createElement('canvas');
-    c.width = W; c.height = H;
+    const c = new OffscreenCanvas(W, H);
     const g = c.getContext('2d', { willReadFrequently: true });
     // Same crop as the page: cover, centred at 50% 42%.
-    const iw = wallBg.naturalWidth, ih = wallBg.naturalHeight;
-    if (!iw || !ih) return;
+    const iw = t.bg.width, ih = t.bg.height;
     const k = Math.max(W / iw, H / ih), dw = iw * k, dh = ih * k;
-    g.drawImage(wallBg, (W - dw) * 0.5, (H - dh) * 0.42, dw, dh);
-    if (!wallFg.classList.contains('none') && wallFg.naturalWidth) g.drawImage(wallFg, (W - dw) * 0.5, (H - dh) * 0.42, dw, dh);
+    g.drawImage(t.bg, (W - dw) * 0.5, (H - dh) * 0.42, dw, dh);
+    if (t.fg) g.drawImage(t.fg, (W - dw) * 0.5, (H - dh) * 0.42, dw, dh);
     const band = (y0, y1, x0 = 0.2, x1 = 0.8) => {
       const d = g.getImageData(Math.round(W * x0), Math.round(H * y0), Math.max(1, Math.round(W * (x1 - x0))), Math.max(1, Math.round(H * (y1 - y0)))).data;
       let sum = 0;
       for (let i = 0; i < d.length; i += 4) sum += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
       return sum / (d.length / 4);
     };
-    document.body.classList.toggle('wall-light-top', band(0.05, 0.55) > 0.68);   // date and clock
-    document.body.classList.toggle('wall-light-bottom', band(0.62, 0.86) > 0.68); // Keep watching label
-    applyClockColor();
+    const look = { top: band(0.05, 0.55) > 0.68, bottom: band(0.62, 0.86) > 0.68 };
+    rememberLook(key, look);
+    applyBrightness(look);
   } catch { /* a picture we can't read: keep the usual white text */ }
 }
-// Five colours taken from the wallpaper, for the clock's colour choices.
-// Picked by how much of the picture they cover (more vivid counts more), kept apart from each
-// other, and lifted to a readable brightness.
 let wallPalette = [];
-function readWallPalette() {
-  wallPalette = pictureColors(wallBg);
+async function readWallPalette() {
+  const sig = wallSig, key = `${sig}|palette`;
+  if (!lookCache) await lookReady;
+  let pal = lookCache[key]?.palette;
+  if (!pal) {
+    const bg = await thumb('bg', 'palette');
+    if (sig !== wallSig || !bg) return;
+    pal = pictureColors(bg);
+    rememberLook(key, { palette: pal });
+  }
+  wallPalette = pal;
   applyClockColor();
   if (sdlg.open) settingsUI.refresh();
 }
@@ -2256,6 +2308,8 @@ async function applyWallpaper(onShow, { rise = false } = {}) {
   }
   const fgSrc = pick.fg || (pick.mask ? pick.bg : null);
   wallFg.style.webkitMaskImage = wallFg.style.maskImage = pick.mask ? `url("${pick.mask}")` : '';
+  wallSig = rec ? `${id}:${rec.bg?.size || 0}:${rec.fg?.size || 0}` : `${id}@${chrome.runtime.getManifest().version}`;
+  setWallSrcs(pick.bg, fgSrc);
   await Promise.all([
     loadImg(wallBg, pick.bg),
     fgSrc ? loadImg(wallFg, fgSrc) : Promise.resolve(),
@@ -2264,8 +2318,8 @@ async function applyWallpaper(onShow, { rise = false } = {}) {
   // Decoded before it's shown, so the fade never starts on a half-drawn picture.
   await Promise.all([wallBg.decode().catch(() => {}), fgSrc ? wallFg.decode().catch(() => {}) : null]);
   if (!rise) {
-    readWallBrightness();
-    readWallPalette();
+    // Looked up (or worked out) before the clock shows, so it never flips from white to dark.
+    await Promise.race([Promise.all([readWallBrightness(), readWallPalette()]), wait(400)]);
     applyClockTop();
     if (sdlg.open) settingsUI.refresh();
     onShow?.();

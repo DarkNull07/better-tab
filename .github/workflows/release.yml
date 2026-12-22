@@ -6,6 +6,7 @@
 #  - push a tag like v1.2.0;
 #  - create a release with that tag on GitHub (Releases → Draft a new release).
 # A tag must match "version" in manifest.json.
+# The tests (test.yml) run first: nothing is published unless they pass.
 name: Release
 
 on:
@@ -19,7 +20,11 @@ permissions:
   contents: write
 
 jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
   release:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -50,7 +55,7 @@ jobs:
         if: env.SKIP != '1'
         run: |
           mkdir -p build/BetterTab
-          rsync -a --exclude .git --exclude .github --exclude build --exclude '*.zip' --exclude .DS_Store ./ build/BetterTab/
+          rsync -a --exclude .git --exclude .github --exclude build --exclude tests --exclude node_modules --exclude '*.zip' --exclude .DS_Store ./ build/BetterTab/
           (cd build && zip -qr ../BetterTab.zip BetterTab)
           unzip -l BetterTab.zip | tail -1
 

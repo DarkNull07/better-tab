@@ -1,0 +1,40 @@
+# BetterTab's tests (tests/): checks on the code, then the extension loaded in Chromium and used
+# the way a person would (search, the palette, every widget at every size, apps on the grid…).
+# Runs on pull requests and on pushes to any branch but main. On main, the Release workflow runs
+# these first and publishes a release only if they pass.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: tests
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tests/package-lock.json
+
+      - name: Install Playwright
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run the tests
+        run: npm test

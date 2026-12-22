@@ -225,15 +225,29 @@ better-tab/
 │   ├── watch-*.js       Keep watching content scripts
 │   └── ...              Storage, weather, motion, dialogs and helpers
 ├── assets/              Icons, fonts and built-in wallpapers
+├── tests/               Browser tests (Playwright), run before every release
 └── vendor/ort/          ONNX Runtime Web (runs the depth model)
 ```
 
 There's no build step. Edit a file, press **↻ reload** on the extension card, and open a new tab.
 
+## Tests
+
+`tests/` loads BetterTab into Chromium and uses it the way a person would: typing to search, bangs and answers, the command palette, Focus mode, every widget at every size it offers, the Sounds player, saved tabs, folders, and dragging apps between the bar and the grid. It also checks the code itself: the manifest, that every file a page loads exists, and that every import matches an export. The real network is switched off during tests; the few services used (suggestions, exchange rates, a feed) get canned answers, so a run never depends on a website.
+
+```bash
+cd tests
+npm ci
+npx playwright install chromium
+npm test
+```
+
+Set `HEADED=1` to watch the browser. GitHub runs the same tests on every pull request and on every push, and before each release.
+
 ## Releasing a new version
 
 1. Bump `"version"` in `manifest.json` (for example `1.3.0`), commit and push to `main`.
-2. That's it: the **Release** workflow (`.github/workflows/release.yml`) sees a version with no release yet, builds `BetterTab.zip` and publishes the release `v1.3.0` with it. Pushes that keep the version publish nothing.
+2. That's it: the **Release** workflow (`.github/workflows/release.yml`) runs the [tests](#tests), then sees a version with no release yet, builds `BetterTab.zip` and publishes the release `v1.3.0` with it. If a test fails, nothing is published. Pushes that keep the version publish nothing.
 
 Pushing a tag (`v1.3.0`) or drafting a release on GitHub (**Releases → Draft a new release**) works too; the tag has to match the manifest.
 
@@ -246,7 +260,7 @@ BetterTab is open source, and contributions of every size are welcome: a bug rep
 1. **Fork** this repository and clone your fork.
 2. **Load it in Chrome** with *Load unpacked* (see [Install](#install-in-chrome)).
 3. **Create a branch:** `git checkout -b my-change`
-4. **Make your change**, then reload the extension and check it in a new tab.
+4. **Make your change**, then reload the extension and check it in a new tab. Run the [tests](#tests) too.
 5. **Open a pull request** describing what you changed and why. Screenshots or a short clip help a lot for anything visual.
 
 A few things that keep the project feeling like itself:
