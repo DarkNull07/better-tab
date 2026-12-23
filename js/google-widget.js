@@ -74,18 +74,45 @@ const GOOGLE = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107"
 const CALENDAR = '<svg viewBox="0 0 200 200" aria-hidden="true"><g transform="translate(3.75 3.75)"><path fill="#FFFFFF" d="M148.882,43.618l-47.368-5.263l-57.895,5.263L38.355,96.25l5.263,52.632l52.632,6.579l52.632-6.579l5.263-53.947L148.882,43.618z"/><path fill="#1A73E8" d="M65.211,125.276c-3.934-2.658-6.658-6.539-8.145-11.671l9.132-3.763c0.829,3.158,2.276,5.605,4.342,7.342c2.053,1.737,4.553,2.592,7.474,2.592c2.987,0,5.553-0.908,7.697-2.724s3.224-4.132,3.224-6.934c0-2.868-1.132-5.211-3.395-7.026s-5.105-2.724-8.5-2.724h-5.276v-9.039H76.5c2.921,0,5.382-0.789,7.382-2.368c2-1.579,3-3.737,3-6.487c0-2.447-0.895-4.395-2.684-5.855s-4.053-2.197-6.803-2.197c-2.684,0-4.816,0.711-6.395,2.145s-2.724,3.197-3.447,5.276l-9.039-3.763c1.197-3.395,3.395-6.395,6.618-8.987c3.224-2.592,7.342-3.895,12.342-3.895c3.697,0,7.026,0.711,9.974,2.145c2.947,1.434,5.263,3.421,6.934,5.947c1.671,2.539,2.5,5.382,2.5,8.539c0,3.224-0.776,5.947-2.329,8.184c-1.553,2.237-3.461,3.947-5.724,5.145v0.539c2.987,1.25,5.421,3.158,7.342,5.724c1.908,2.566,2.868,5.632,2.868,9.211s-0.908,6.776-2.724,9.579c-1.816,2.803-4.329,5.013-7.513,6.618c-3.197,1.605-6.789,2.421-10.776,2.421C73.408,129.263,69.145,127.934,65.211,125.276z"/><path fill="#1A73E8" d="M121.25,79.961l-9.974,7.25l-5.013-7.605l17.987-12.974h6.895v61.197h-9.895L121.25,79.961z"/><path fill="#EA4335" d="M148.882,196.25l47.368-47.368l-23.684-10.526l-23.684,10.526l-10.526,23.684L148.882,196.25z"/><path fill="#34A853" d="M33.092,172.566l10.526,23.684h105.263v-47.368H43.618L33.092,172.566z"/><path fill="#4285F4" d="M12.039-3.75C3.316-3.75-3.75,3.316-3.75,12.039v136.842l23.684,10.526l23.684-10.526V43.618h105.263l10.526-23.684L148.882-3.75H12.039z"/><path fill="#188038" d="M-3.75,148.882v31.579c0,8.724,7.066,15.789,15.789,15.789h31.579v-47.368H-3.75z"/><path fill="#FBBC04" d="M148.882,43.618v105.263h47.368V43.618l-23.684-10.526L148.882,43.618z"/><path fill="#1967D2" d="M196.25,43.618V12.039c0-8.724-7.066-15.789-15.789-15.789h-31.579v47.368H196.25z"/></g></svg>';
 const X = '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>';
 
-// Opened by the account's number, like Gmail's own addresses. Order is the settings control.
+// The other Google apps, drawn small in their own colours: a page for Docs, Sheets, Slides,
+// Forms and Keep, and simple marks for the rest.
+const page = (c, fold, inner) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="${c}" d="M6.5 1.5h8l5 5V21a1.5 1.5 0 0 1-1.5 1.5H6.5A1.5 1.5 0 0 1 5 21V3a1.5 1.5 0 0 1 1.5-1.5z"/><path fill="${fold}" d="M14.5 1.5v5h5z"/>${inner}</svg>`;
+const DOCS = page('#4285f4', '#a1c2fa', '<path fill="#fff" d="M8 11h8v1.3H8zM8 13.6h8v1.3H8zM8 16.2h5.5v1.3H8z"/>');
+const SHEETS = page('#0f9d58', '#87ceac', '<path fill="#fff" d="M8 10.5h8v7.5H8z"/><path fill="#0f9d58" d="M9.1 11.6h2.4v2.2H9.1zM12.5 11.6h2.4v2.2h-2.4zM9.1 14.7h2.4v2.2H9.1zM12.5 14.7h2.4v2.2h-2.4z"/>');
+const SLIDES = page('#f4b400', '#fadb80', '<rect x="7.8" y="11" width="8.4" height="6.4" rx=".8" fill="#fff"/><rect x="9.1" y="12.3" width="5.8" height="3.8" fill="#f4b400"/>');
+const FORMS = page('#7248b9', '#b9a3dd', '<path fill="#fff" d="M11 11.2h5v1.2h-5zM11 13.9h5v1.2h-5zM11 16.6h5v1.2h-5z"/><circle cx="9" cy="11.8" r=".85" fill="#fff"/><circle cx="9" cy="14.5" r=".85" fill="#fff"/><circle cx="9" cy="17.2" r=".85" fill="#fff"/>');
+const KEEP = page('#fbbc04', '#fde293', '<circle cx="12" cy="13.2" r="2.7" fill="#fff"/><path fill="#fff" d="M10.8 15.4h2.4v2.2h-2.4z"/>');
+const MEET = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="12.5" height="12" rx="2.2" fill="#00ac47"/><path fill="#0066da" d="M2.5 8.2A2.2 2.2 0 0 1 4.7 6H7v5H2.5z"/><path fill="#00832d" d="M15 10.1l5.6-3.9v11.6L15 13.9z"/></svg>';
+const PHOTOS = '<svg viewBox="0 0 24 24" aria-hidden="true">' + [['#fbbc04', 0], ['#ea4335', 90], ['#4285f4', 180], ['#34a853', 270]].map(([c, a]) => `<path fill="${c}" d="M12 12V3.5a4.25 4.25 0 0 1 0 8.5z" transform="rotate(${a} 12 12)"/>`).join('') + '</svg>';
+const CONTACTS = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#1a73e8"/><circle cx="12" cy="9.6" r="2.7" fill="#fff"/><path fill="#fff" d="M7.3 16.6c0-2.3 2.1-3.7 4.7-3.7s4.7 1.4 4.7 3.7v.4H7.3z"/></svg>';
+const YOUTUBE = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1.5" y="5.2" width="21" height="13.6" rx="4" fill="#ff0000"/><path fill="#fff" d="M10 8.9v6.2l5.3-3.1z"/></svg>';
+const GEMINI = '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="gm-gem" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#4796e3"/><stop offset=".6" stop-color="#9168c0"/><stop offset="1" stop-color="#d6645d"/></linearGradient></defs><path fill="url(#gm-gem)" d="M12 2c.6 5.3 4.7 9.4 10 10-5.3.6-9.4 4.7-10 10-.6-5.3-4.7-9.4-10-10 5.3-.6 9.4-4.7 10-10z"/></svg>';
+const WAFFLE = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="currentColor"><circle cx="5" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="19" cy="19" r="2"/></g></svg>';
+
+// Opened by the account's number (/u/0, /u/1…), like Gmail's own addresses, so each opens signed
+// in as that account. Order is the app launcher's; the first four are the settings choice.
 const SERVICES = {
   gmail: { label: 'Gmail', logo: GMAIL, url: (u) => `https://mail.google.com/mail/u/${u}/#inbox` },
   drive: { label: 'Drive', logo: DRIVE, url: (u) => `https://drive.google.com/drive/u/${u}/my-drive` },
   account: { label: 'Google', logo: GOOGLE, url: (u) => `https://myaccount.google.com/u/${u}/` },
   calendar: { label: 'Calendar', logo: CALENDAR, url: (u) => `https://calendar.google.com/calendar/u/${u}/r` },
+  docs: { label: 'Docs', logo: DOCS, url: (u) => `https://docs.google.com/document/u/${u}/` },
+  sheets: { label: 'Sheets', logo: SHEETS, url: (u) => `https://docs.google.com/spreadsheets/u/${u}/` },
+  slides: { label: 'Slides', logo: SLIDES, url: (u) => `https://docs.google.com/presentation/u/${u}/` },
+  meet: { label: 'Meet', logo: MEET, url: (u) => `https://meet.google.com/?authuser=${u}` },
+  keep: { label: 'Keep', logo: KEEP, url: (u) => `https://keep.google.com/u/${u}/` },
+  photos: { label: 'Photos', logo: PHOTOS, url: (u) => `https://photos.google.com/u/${u}/` },
+  forms: { label: 'Forms', logo: FORMS, url: (u) => `https://docs.google.com/forms/u/${u}/` },
+  contacts: { label: 'Contacts', logo: CONTACTS, url: (u) => `https://contacts.google.com/u/${u}/` },
+  youtube: { label: 'YouTube', logo: YOUTUBE, url: (u) => `https://www.youtube.com/?authuser=${u}` },
+  gemini: { label: 'Gemini', logo: GEMINI, url: (u) => `https://gemini.google.com/u/${u}/app` },
 };
+const LAUNCH_ORDER = ['gmail', 'drive', 'docs', 'sheets', 'slides', 'calendar', 'meet', 'keep', 'photos', 'forms', 'contacts', 'youtube', 'gemini', 'account'];
 
 export const googleWidgets = {
   gaccounts: {
     name: 'Gmail accounts',
-    description: 'Every Gmail account signed in on this browser. Click one to open its inbox.',
+    description: 'Every Gmail account signed in on this browser. Click one to open its inbox, or pick Drive, Docs, Sheets and more from the app launcher.',
     icon: GMAIL,
     theme: {}, // its own look ("Default"): white, like Gmail
     hideName: true, // it has its own heading with the Gmail logo
@@ -96,18 +123,53 @@ export const googleWidgets = {
       const d = w.data;
       body.innerHTML = `
         <div class="gm">
-          <div class="gm-head"><span class="gm-logo">${GMAIL}</span><span class="gm-title">Gmail</span><span class="gm-total" hidden></span></div>
+          <div class="gm-head"><span class="gm-logo">${GMAIL}</span><span class="gm-title">Gmail</span><span class="gm-total" hidden></span>
+            <button type="button" class="gm-apps" title="Open another Google app" aria-label="Google apps" aria-haspopup="true" aria-expanded="false">${WAFFLE}</button></div>
+          <div class="gm-launch" role="menu" aria-label="Google apps" hidden></div>
           <ul class="gm-list" aria-label="Gmail accounts"></ul>
           <div class="gm-empty" hidden><p></p><a class="gm-open" target="_blank" rel="noopener" href="https://mail.google.com/mail/u/0/#inbox">Open Gmail</a></div>
         </div>`;
       const list = body.querySelector('.gm-list'), empty = body.querySelector('.gm-empty');
       let all = [];
+      // An app picked from the launcher, for this tab only (Settings → Click opens is the usual one).
+      let pick = null;
+      const svcId = () => (SERVICES[pick] ? pick : SERVICES[d.open] ? d.open : 'gmail');
+
+      // The app launcher: Google's nine dots. Pick an app and each account opens in it.
+      const launch = body.querySelector('.gm-launch'), appsBtn = body.querySelector('.gm-apps');
+      for (const id of LAUNCH_ORDER) {
+        const s = SERVICES[id];
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'gm-app';
+        b.dataset.id = id;
+        b.setAttribute('role', 'menuitemradio');
+        b.innerHTML = `<span class="gm-app-ic">${s.logo}</span><span class="gm-app-t"></span>`;
+        b.querySelector('.gm-app-t').textContent = s.label;
+        b.addEventListener('click', () => { pick = id; showLaunch(false); draw(); appsBtn.focus({ preventScroll: true }); });
+        launch.append(b);
+      }
+      function showLaunch(on) {
+        launch.hidden = !on;
+        appsBtn.setAttribute('aria-expanded', String(on));
+        body.querySelector('.gm').classList.toggle('gm-picking', on);
+        for (const b of launch.children) b.setAttribute('aria-checked', String(b.dataset.id === svcId()));
+        if (on) launch.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+      }
+      appsBtn.addEventListener('click', (e) => { e.stopPropagation(); showLaunch(launch.hidden); });
+      launch.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') { e.stopPropagation(); showLaunch(false); appsBtn.focus(); return; }
+        const items = [...launch.children], i = items.indexOf(document.activeElement);
+        const cols = Math.max(1, Math.round(launch.clientWidth / (items[0]?.offsetWidth || 1)));
+        const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
+        if (step && i >= 0) { e.preventDefault(); items[Math.min(items.length - 1, Math.max(0, i + step))].focus(); }
+      });
 
       function draw(accounts = all) {
         all = accounts;
         const hidden = new Set((d.hidden || []).map((e) => e.toLowerCase()));
         const shown = all.filter((a) => !hidden.has(a.email.toLowerCase()));
-        const svc = SERVICES[d.open] || SERVICES.gmail;
+        const svc = SERVICES[svcId()];
         body.querySelector('.gm-logo').innerHTML = svc.logo;
         body.querySelector('.gm-title').textContent = svc.label;
         list.setAttribute('aria-label', `${svc.label} accounts`);
@@ -136,7 +198,7 @@ export const googleWidgets = {
           const av = a.querySelector('.gm-av');
           av.textContent = (user[0] || '?').toUpperCase();
           av.style.setProperty('--h', hue(acc.email));
-          if (d.showUnread !== false && (d.open || 'gmail') === 'gmail') {
+          if (d.showUnread !== false && svcId() === 'gmail') {
             if (acc.unread > 0) {
               const n = document.createElement('span');
               n.className = 'gm-unread';
@@ -167,7 +229,7 @@ export const googleWidgets = {
         // the header shows the total unread across the accounts shown
         const total = shown.reduce((n, a) => n + (a.unread > 0 ? a.unread : 0), 0);
         const tot = body.querySelector('.gm-total');
-        tot.hidden = !(total > 0 && d.showUnread !== false && (d.open || 'gmail') === 'gmail');
+        tot.hidden = !(total > 0 && d.showUnread !== false && svcId() === 'gmail');
         tot.textContent = total > 999 ? '999+' : String(total);
         tot.title = `${total} unread in all`;
       }
@@ -183,7 +245,7 @@ export const googleWidgets = {
       document.addEventListener('visibilitychange', onVis);
     },
     settings: (w) => [
-      { label: 'Click opens', choice: Object.entries(SERVICES).map(([id, s]) => [id, s.label]), get: () => w.data.open || 'gmail', set: (v) => { w.data.open = v; } },
+      { label: 'Click opens', hint: 'The nine dots by the title open any other Google app', choice: ['gmail', 'drive', 'account', 'calendar'].map((id) => [id, SERVICES[id].label]), get: () => w.data.open || 'gmail', set: (v) => { w.data.open = v; } },
       { label: 'Show the part after @', hint: 'Like @gmail.com', get: () => w.data.showDomain !== false, set: (v) => { w.data.showDomain = v; } },
       { label: 'Unread counts', hint: 'From Gmail’s inbox feed, refreshed every few minutes', get: () => w.data.showUnread !== false, set: (v) => { w.data.showUnread = v; } },
       { label: 'Show as', redraw: true, choice: [['hover', 'Icon · hover'], ['open', 'Always open'], ['icon', 'Icon · click']], get: () => w.data.display || 'hover', set: (v) => { w.data.display = v; } },

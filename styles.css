@@ -2899,6 +2899,40 @@ body.clock-fade-off:not(.clock-mini) .clock { -webkit-mask-image: none; mask-ima
 /* Default: Gmail's own colours: a pale header over a white list */
 .widget.type-gaccounts.theme-own { background: #fff; color: #1f1f1f; border-color: rgba(0,0,0,.06); box-shadow: 0 14px 36px rgba(0,0,0,.22); }
 .type-gaccounts.theme-own .gm-title { color: #5f6368; }
+/* App launcher: Google's nine dots by the title. The grid takes the list's place while you pick. */
+.gm-apps {
+  flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin: -2px -6px -2px 0; padding: 0;
+  border: 0; border-radius: 50%; background: transparent; color: inherit; opacity: .72; cursor: pointer;
+  transition: background .15s ease, opacity .15s ease, transform .12s ease;
+}
+.gm-apps:hover, .gm-apps[aria-expanded="true"] { opacity: 1; background: rgba(255,255,255,.12); }
+.gm-apps:active { transform: scale(.92); }
+.gm-apps:focus-visible { outline: 2px solid rgba(138,180,248,.9); outline-offset: 1px; }
+.gm.gm-picking :is(.gm-list, .gm-empty) { display: none !important; }
+.gm-launch {
+  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); align-content: start; gap: 2px; padding: 0 8px 8px;
+}
+.gm-launch[hidden] { display: none; }
+.gm-launch::-webkit-scrollbar { display: none; }
+.gm-app {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; padding: 10px 4px 8px;
+  border: 0; border-radius: 14px; background: transparent; color: inherit; cursor: pointer;
+  font: 500 11.5px/1.15 Inter, system-ui, sans-serif; transition: background .15s ease, transform .12s ease;
+}
+.gm-app:hover { background: rgba(255,255,255,.09); }
+.gm-app:active { transform: scale(.95); }
+.gm-app[aria-checked="true"] { background: rgba(255,255,255,.14); }
+.gm-app:focus-visible { outline: 2px solid rgba(138,180,248,.9); outline-offset: -2px; }
+.gm-app-ic { display: grid; place-items: center; width: 28px; height: 28px; }
+.gm-app-ic svg { width: 28px; height: 28px; display: block; }
+.gm-app-t { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.type-gaccounts.theme-own .gm-apps { color: #5f6368; }
+.type-gaccounts.theme-own :is(.gm-apps:hover, .gm-apps[aria-expanded="true"], .gm-app:hover) { background: rgba(60,64,67,.08); }
+.type-gaccounts.theme-own .gm-app[aria-checked="true"] { background: rgba(26,115,232,.1); }
+.type-gaccounts.theme-own .gm-app-t { color: #3c4043; }
+.widget.gm-chip :is(.gm-apps, .gm-launch) { display: none; }
+@media (prefers-reduced-motion: reduce) { .gm-apps, .gm-app { transition: none; } }
 .fd-grid[hidden] { display: none; }
 
 /* ---------- "A new version is out" (app.js → showUpdate) ---------- */

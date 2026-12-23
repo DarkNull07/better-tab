@@ -102,5 +102,30 @@ test('widgets', async (t) => {
     await clear();
   });
 
+  await t.test('Gmail accounts: the app launcher opens each account in Drive, Docs and the rest', async () => {
+    await page.evaluate(async () => chrome.storage.local.set({ 'gacc:list': [{ email: 'one@gmail.com', index: 0, unread: 3 }, { email: 'two@example.org', index: 1, unread: 0 }], 'gacc:at': Date.now() }));
+    await tab.editState((state, p) => { p.widgets = [{ id: 'w_gm', type: 'gaccounts', dock: 'free', sz: 2, size: '2x4', showName: false, data: { open: 'gmail', hidden: [], showDomain: true, display: 'open', grow: false } }]; });
+    const gm = page.locator('.widget.type-gaccounts');
+    await until(async () => (await gm.locator('.gm-row').count()) === 2, { what: 'two accounts' });
+    assert.equal(await gm.locator('.gm-row').nth(1).getAttribute('href'), 'https://mail.google.com/mail/u/1/#inbox');
+    await gm.locator('.gm-apps').click();
+    await gm.locator('.gm-launch:not([hidden])').waitFor();
+    assert.ok((await gm.locator('.gm-app').allTextContents()).join(',').startsWith('Gmail,Drive,Docs,Sheets,Slides'));
+    if (process.env.SHOTS) await gm.screenshot({ path: process.env.SHOTS + '/gm-launch.png' });
+    await gm.locator('.gm-app', { hasText: 'Docs' }).click();
+    await gm.locator('.gm-launch').waitFor({ state: 'hidden' });
+    assert.equal(await gm.locator('.gm-title').textContent(), 'Docs');
+    assert.equal(await gm.locator('.gm-row').nth(1).getAttribute('href'), 'https://docs.google.com/document/u/1/');
+    assert.equal(await gm.locator('.gm-unread').count(), 0, 'unread counts are for Gmail only');
+    if (process.env.SHOTS) await gm.screenshot({ path: process.env.SHOTS + '/gm-docs.png' });
+    // Escape closes the launcher; a new tab is back to Gmail
+    await gm.locator('.gm-apps').click();
+    await page.keyboard.press('Escape');
+    await gm.locator('.gm-launch').waitFor({ state: 'hidden' });
+    await tab.reload();
+    assert.equal(await gm.locator('.gm-title').textContent(), 'Gmail');
+    await clear();
+  });
+
   tab.noErrors();
 });
